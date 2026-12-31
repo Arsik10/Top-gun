@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 ROOT="$(cd .. && pwd)"
 ANDROID_JAR="${ANDROID_JAR:-/usr/lib/android-sdk/platforms/android-23/android.jar}"
-OUT="$ROOT/dist/Skyrend.apk"
+OUT="$ROOT/dist/PullingGs.apk"
 KS="keystore/skytalon-debug.jks"; KS_PASS="skytalon"; KS_ALIAS="skytalon"
 B=build
 rm -rf "$B"; mkdir -p "$B/classes" "$B/gen" "$B/assets" "$ROOT/dist" keystore

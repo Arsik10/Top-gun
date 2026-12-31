@@ -1,5 +1,14 @@
-Sources of the 3D-rendered name and logo candidates (Blender as a Python module, `pip install bpy numpy scipy pillow shapely fonttools uharfbuzz`).
+# Logo and app icon
 
-- `l1..l6.py` / `i1..i6.py`: word marks and app icons. `Q` = size factor, `S` = samples per pixel.
-- `fonts/*.ttf`: open-licence faces from the npm `@fontsource` packages (Russo One, Tektur, Kanit, Tomorrow, Saira Stencil One, Goldman, Barlow Condensed).
-- `f22.json`, `su57r.json`: the game's own jets, exported from the running game.
+Rendered with Blender (as a Python module) from the game's own F-22.
+
+```bash
+pip install bpy numpy scipy pillow shapely fonttools uharfbuzz
+mkdir fonts                      # put Kanit Black Italic here as fonts/kanit.ttf (open licence, npm: @fontsource/kanit)
+NODE_PATH=$(npm root -g) node export-jet.js wraith grey f22.json    # needs playwright
+Q=1.25 S=72 python word.py       # word mark
+Q=1.5  S=72 python mark.py       # the G with its jet
+python export.py                 # writes www/logo.webp, www/icon.png and all Android icons
+```
+
+`Q` is the size factor and `S` the samples per pixel; lower both for quick drafts.

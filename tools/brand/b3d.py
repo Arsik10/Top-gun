@@ -2,7 +2,7 @@
 import bpy, json, base64, math, os, sys, time
 import numpy as np
 from mathutils import Vector, Matrix, Euler
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(os.path.abspath(__file__)); os.makedirs(f'{HERE}/r', exist_ok=True)
 CAPS = {}
 
 def reset(w, h, samples=48, exposure=0.0):

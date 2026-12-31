@@ -1,4 +1,4 @@
-# Skyrend
+# Pulling Gs
 
 An offline 3D jet-combat game for **PC (any modern browser)** and **Android phones/tablets**.
 Fast arcade dogfighting: full 90° banks, flips and loops from one stick, a close-up gun view, IR and radar missiles,
@@ -12,7 +12,7 @@ synthesized at runtime, and nothing is downloaded, so the game is tiny and needs
 
 | Platform | How |
 |---|---|
-| **Android** | Copy `dist/Skyrend.apk` to the phone and open it (allow "install unknown apps" when asked). Android 7.0+. |
+| **Android** | Copy `dist/PullingGs.apk` to the phone and open it (allow "install unknown apps" when asked). Android 7.0+. |
 | **PC** | Open `www/index.html` in Chrome, Edge or Firefox — or run `npm start` and open http://localhost:8080 |
 
 Progress is saved on the device automatically.
@@ -110,7 +110,7 @@ up. If a phone still runs hot, choose Low.
 npm install
 npm run build        # bundles src/ into www/game.js
 npm run models       # optional: embed assets/models/*.glb into www/models.js
-npm run apk          # build + package dist/Skyrend.apk
+npm run apk          # build + package dist/PullingGs.apk
 ```
 
 `npm run apk` uses plain command-line Android tools (no Gradle / Android Studio). On Ubuntu/Debian:
@@ -146,6 +146,6 @@ src/        game source (ES modules, three.js)
 www/        the playable game (index.html, style.css, bundled game.js, models.js)
 assets/     drop-in 3D models (assets/models/*.glb)
 android/    WebView wrapper + build-apk.sh
-dist/       Skyrend.apk
-tools/      local server, icon generator
+dist/       PullingGs.apk
+tools/      local server, model packer, sources of the logo and app icon (tools/brand)
 ```

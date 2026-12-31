@@ -90,7 +90,7 @@ export class UI {
     const done = CAMPAIGN.filter((m) => save.stars(m.id)).length;
     return `${this.topbar('')}
     <div class="main">
-      <div class="logo"><img src="logo.svg" alt="${GAME_TITLE}"><em>OFFLINE JET COMBAT</em></div>
+      <div class="logo"><img src="logo.webp" alt="${GAME_TITLE}"><em>OFFLINE JET COMBAT</em></div>
       <div class="grid2">
         <button class="btn big pri" data-act="go:campaign">CAMPAIGN<small>${done}/${CAMPAIGN.length} missions complete</small></button>
         <button class="btn big" data-act="go:special">SPECIAL OPS<small>Six operations, both sides</small></button>
