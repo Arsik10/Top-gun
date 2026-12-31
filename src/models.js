@@ -1,76 +1,13 @@
-// Procedural low-poly models. Every aircraft is generated from a parametric
-// "shape" description, so all designs are original to this game.
+// Aircraft assembly (shape from airframes.js, paint from skin.js) plus ground and naval units.
 import * as THREE from 'three';
-import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { PAINTS } from './data.js';
+import { frameShape } from './airframes.js';
+import { airframe, wingAt, ringPoint } from './jetbuild.js';
+import { paintSkin, lum } from './skin.js';
 import { instanceModel } from './glb.js';
 import { gfx, patchAtmos, skinTexture, atmosU } from './gfx.js';
 
-const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-
-function prep(g, smooth) {
-  for (const k of Object.keys(g.attributes)) if (k !== 'position') g.deleteAttribute(k);
-  if (smooth) { // weld, then average normals for a rounded surface
-    const w = mergeVertices(g, 1e-3);
-    w.computeVertexNormals();
-    return w.toNonIndexed();
-  }
-  const n = g.index ? g.toNonIndexed() : g;
-  n.computeVertexNormals();
-  return n;
-}
-
-// Tapered slab: root at x=0 (leading edge z=0), tip at x=span. Chord runs +z.
-function slab(span, root, tip, sweep, tR = 0.22, tT = 0.08, dy = 0, sign = 1) {
-  const X = sign * span;
-  const v = [
-    [0, tR / 2, 0], [0, -tR / 2, 0], [0, tR / 2, root], [0, -tR / 2, root],
-    [X, dy + tT / 2, sweep], [X, dy - tT / 2, sweep], [X, dy + tT / 2, sweep + tip], [X, dy - tT / 2, sweep + tip],
-  ];
-  const q = [[0, 2, 6, 4], [1, 5, 7, 3], [0, 4, 5, 1], [2, 3, 7, 6], [4, 6, 7, 5], [0, 1, 3, 2]];
-  const p = [];
-  for (const [a, b, c, d] of q) for (const i of [a, b, c, a, c, d]) p.push(...v[i]);
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
-  g.computeVertexNormals();
-  return g;
-}
-// portion [f0,f1] of a slab along its span
-function slabPart(span, root, tip, sweep, f0, f1, tR, tT) {
-  const l = (a, b, t) => a + (b - a) * t;
-  const g = slab(span * (f1 - f0), l(root, tip, f0), l(root, tip, f1), sweep * (f1 - f0), l(tR, tT, f0), l(tR, tT, f1));
-  g.translate(span * f0, 0, sweep * f0);
-  return g;
-}
-
-function fuselage(L, R, wide, flat, part) {
-  const noseLen = L * 0.3;
-  const split = L / 2 - noseLen * 0.42;
-  const pts = [];
-  const P = (r, y) => pts.push(new THREE.Vector2(Math.max(0.01, r), y));
-  if (part === 'body') {
-    P(R * 0.62, -L / 2); P(R * 0.86, -L / 2 + L * 0.1); P(R, -L / 2 + L * 0.28); P(R, L / 2 - noseLen);
-    P(R * 0.86, L / 2 - noseLen * 0.72); P(R * 0.62, split);
-  } else {
-    P(R * 0.62, split); P(R * 0.36, L / 2 - noseLen * 0.2); P(R * 0.14, L / 2 - noseLen * 0.05); P(0.01, L / 2);
-  }
-  const g = new THREE.LatheGeometry(pts, 18);
-  g.rotateX(-Math.PI / 2); // +y -> -z (nose forward)
-  const pos = g.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const z = pos.getZ(i);
-    const w = 1 + (wide - 1) * sstep(-L / 2 + L * 0.12, -L / 2 + L * 0.5, z);
-    pos.setX(i, pos.getX(i) * w);
-    pos.setY(i, pos.getY(i) * flat);
-  }
-  return prep(g, true);
-}
-
-const emblemCache = {};
-function emblemTexture(id) {
-  if (emblemCache[id]) return emblemCache[id];
-  const cv = document.createElement('canvas'); cv.width = cv.height = 64;
-  const g = cv.getContext('2d');
+function drawEmblem(g, id) { // 64 x 64 artwork
   g.lineJoin = 'round'; g.lineWidth = 5; g.strokeStyle = '#10141a'; g.fillStyle = '#f4d23c';
   const poly = (pts) => { g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); g.stroke(); g.fill(); };
   if (id === 'star') {
@@ -93,9 +30,6 @@ function emblemTexture(id) {
     g.fillRect(30, 34, 4, 6);
     for (const x of [27, 32, 37]) g.fillRect(x - 0.8, 44, 1.6, 10);
   }
-  const t = new THREE.CanvasTexture(cv);
-  emblemCache[id] = t;
-  return t;
 }
 
 const MATS = {};
@@ -109,224 +43,131 @@ function mat(hex, shiny = 30) {
   return MATS[k];
 }
 
-// Painted skin: triplanar panel lines + rivets, grime streaks, and metal flake under a clear lacquer.
-const GLOSSY = new Set([0x1d3f8a, 0xc41e24, 0xa32a2a, 0xd4af37, 0xcfd6dc, 0x5a3f8f, 0x3d79c4]); // display and show paints
-export function skinMat(hex) {
-  const lvl = (gfx.maps ? 'm' : '') + (gfx.paint ? 'p' : '') + (gfx.q >= 2 ? 'h' : ''), k = 'skin' + hex + lvl;
-  if (MATS[k]) return MATS[k];
-  const gloss = GLOSSY.has(hex), phys = gfx.paint && gfx.q >= 2, Mat = phys ? THREE.MeshPhysicalMaterial : THREE.MeshStandardMaterial;
-  const m = new Mat({ color: hex, roughness: gloss ? 0.34 : 0.56, metalness: gfx.paint ? (gloss ? 0.6 : 0.38) : 0.3, side: THREE.DoubleSide });
-  if (phys) { m.clearcoat = gloss ? 1 : 0.35; m.clearcoatRoughness = gloss ? 0.05 : 0.3; }
-  if (lvl) {
-    if (gfx.maps) m.defines = { ...m.defines, SKIN: '' };
-    if (gfx.paint) m.defines = { ...m.defines, FLAKE: gloss ? '0.30' : '0.12' };
-    m.onBeforeCompile = (s) => {
-      s.uniforms.uSkin = { value: skinTexture() };
-      s.vertexShader = 'varying vec3 vOP, vON;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvOP=position; vON=normal;');
-      s.fragmentShader = 'varying vec3 vOP, vON; uniform sampler2D uSkin; vec4 kx_, ky_, kz_; vec3 kw_; float kr_;\nfloat fh_(vec3 p){ p=fract(p*0.3183+0.1); p*=17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }\n' + s.fragmentShader
-        .replace('#include <map_fragment>', `kr_=1.0;
-          #ifdef SKIN
-            kw_=pow(abs(normalize(vON)),vec3(6.0)); kw_/=kw_.x+kw_.y+kw_.z;
-            kx_=texture2D(uSkin,vOP.zy/6.5+0.21); ky_=texture2D(uSkin,vOP.zx/6.5); kz_=texture2D(uSkin,vOP.xy/6.5+0.43); vec4 k_=kx_*kw_.x+ky_*kw_.y+kz_*kw_.z;
-            float st_=texture2D(uSkin,vec2(vOP.z*0.02,(vOP.x+vOP.y)*0.31)).a; // streaks along the airflow
-            diffuseColor.rgb*=(0.42+0.68*k_.b)*(0.88+0.26*st_); kr_=0.72+0.6*k_.a;
-          #endif`)
-        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=clamp(roughnessFactor*kr_,0.04,1.0);')
-        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-          #ifdef SKIN
-            { vec3 b_=vec3(0.0,kx_.g-0.5,kx_.r-0.5)*kw_.x+vec3(ky_.g-0.5,0.0,ky_.r-0.5)*kw_.y+vec3(kz_.r-0.5,kz_.g-0.5,0.0)*kw_.z; float df_=1.0-smoothstep(60.0,260.0,length(vViewPosition)); normal=normalize(normal+normalMatrix*b_*0.75*df_*faceDirection); }
-          #endif
-          #ifdef FLAKE
-            { vec3 f_=floor(vOP*140.0); float df_=1.0-smoothstep(14.0,46.0,length(vViewPosition)); normal=normalize(normal+(vec3(fh_(f_),fh_(f_+7.1),fh_(f_+3.7))-0.5)*FLAKE*df_); }
-          #endif`);
-      s.fragmentShader = s.fragmentShader.replace('varying vec3 vOP, vON;', 'uniform mat3 normalMatrix; varying vec3 vOP, vON;');
-    };
-  }
-  MATS[k] = patchAtmos(m, 'skin' + lvl + phys);
-  return MATS[k];
+// ---- paint schemes
+const PAT = { sea: 'camo', forest: 'camo', desert: 'camo', aggdesert: 'camo', aggressor: 'camo', flanker: 'splinter', splinter: 'splinter', arctic: 'splinter', tiger: 'tiger', blueang: 'display', redarrow: 'display', navyhv: 'squad', jolly: 'squad', crimson: 'squad', chrome: 'squad', violet: 'squad', gold: 'squad', navy: 'squad' };
+const GLOSSY = new Set(['display', 'tiger']), SHINY = new Set([0xd4af37, 0xcfd6dc, 0xa32a2a, 0x5a3f8f]);
+const skins = new Map();
+function skinMaterial(id, colors, pat, hi) {
+  const size = hi ? (gfx.q >= 2 ? 1536 : 1024) : 512, lvl = (gfx.maps ? 'm' : '') + (gfx.paint ? 'p' : '') + (gfx.q >= 2 && hi ? 'h' : ''), key = [id, colors, pat, size, lvl].join();
+  const tex = paintSkin(id, colors, pat, size); if (skins.has(key)) { const m = skins.get(key); m.map = tex; return m; }
+  const shiny = SHINY.has(colors[0]), gloss = GLOSSY.has(pat) || shiny, phys = gfx.paint && gfx.q >= 2 && hi;
+  const m = new (phys ? THREE.MeshPhysicalMaterial : THREE.MeshStandardMaterial)({ map: tex, roughness: gloss ? 0.36 : 0.6, metalness: shiny ? 0.8 : gloss ? 0.35 : 0.25, side: THREE.DoubleSide });
+  if (phys) { m.clearcoat = gloss ? 1 : 0.22; m.clearcoatRoughness = gloss ? 0.06 : 0.38; }
+  m.defines = { ...m.defines, ...(gfx.maps ? { RELIEF: '' } : {}), ...(gfx.paint ? { FLAKE: gloss ? '0.16' : '0.045' } : {}) };
+  m.onBeforeCompile = (s) => {
+    s.uniforms.uSkin = { value: skinTexture() };
+    s.vertexShader = 'varying vec3 vOP;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvOP=position;');
+    s.fragmentShader = 'varying vec3 vOP; uniform sampler2D uSkin; float hgt_, rv_;\nfloat fh_(vec3 p){ p=fract(p*0.3183+0.1); p*=17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }\n' + s.fragmentShader
+      .replace('#include <map_fragment>', 'vec4 sk_=texture2D(map,vMapUv); hgt_=sk_.a; rv_=texture2D(uSkin,vMapUv*vec2(5.0,7.0)).a; diffuseColor.rgb*=sk_.rgb*(0.62+0.485*smoothstep(0.1,0.75,hgt_))*(0.93+0.14*rv_);')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=clamp(roughnessFactor*(0.78+0.5*rv_)+(0.7-hgt_)*0.25,0.05,1.0);')
+      .replace('#include <normal_fragment_maps>', `
+        #ifdef RELIEF // panel gaps and rivets are pressed into the surface from the height stored beside the paint
+          { float df_=1.0-smoothstep(45.0,170.0,length(vViewPosition)); if(df_>0.0){ vec2 dh_=vec2(texture2D(map,vMapUv+dFdx(vMapUv)).a-hgt_,texture2D(map,vMapUv+dFdy(vMapUv)).a-hgt_)*0.035*df_;
+            vec3 sx_=dFdx(-vViewPosition), sy_=dFdy(-vViewPosition), r1_=cross(sy_,normal), r2_=cross(normal,sx_); float dt_=dot(sx_,r1_)*faceDirection; vec3 gr_=sign(dt_)*(dh_.x*r1_+dh_.y*r2_); normal=normalize(abs(dt_)*normal-gr_); } }
+        #endif
+        #ifdef FLAKE
+          { vec3 f_=floor(vOP*160.0); float df_=1.0-smoothstep(12.0,40.0,length(vViewPosition)); normal=normalize(normal+(vec3(fh_(f_),fh_(f_+7.1),fh_(f_+3.7))-0.5)*FLAKE*df_); }
+        #endif`);
+  };
+  patchAtmos(m, 'skin2' + lvl + phys + gloss); skins.set(key, m);
+  return m;
 }
-let canopy = null;
-function canopyMaterial() { return canopy || (canopy = patchAtmos(new THREE.MeshStandardMaterial({ color: 0x5a4a26, roughness: 0.04, metalness: 1, envMapIntensity: 1.25 }))); } // gold-tinted glass
-const flameMat = new THREE.ShaderMaterial({ // hot core, blue root and standing shock diamonds when the afterburner is lit
+const lazy = {}; const once = (k, f) => lazy[k] || (lazy[k] = f());
+const partMat = (k) => once('p' + k, () => patchAtmos({
+  metal: () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.75, side: THREE.DoubleSide }),
+  dark: () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0.1, side: THREE.DoubleSide, envMapIntensity: 0.35 }),
+  store: () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.15, side: THREE.DoubleSide }),
+  cock: () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0.05, side: THREE.DoubleSide }),
+  glassb: () => new THREE.MeshStandardMaterial({ color: 0x10161c, roughness: 0.05, metalness: 0.9 }),
+  glassGold: () => new THREE.MeshStandardMaterial({ color: 0x8a6420, roughness: 0.04, metalness: 0.95, envMapIntensity: 1.5, transparent: true, opacity: 0.6, depthWrite: false }),
+  glass: () => new THREE.MeshStandardMaterial({ color: 0x49565f, roughness: 0.04, metalness: 0.95, envMapIntensity: 1.5, transparent: true, opacity: 0.5, depthWrite: false }),
+  glassFar: () => new THREE.MeshStandardMaterial({ color: 0x1c242b, roughness: 0.07, metalness: 0.9, envMapIntensity: 1.2 }),
+}[k](), k));
+const glowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.9, 0.62, 0.2), side: THREE.DoubleSide, fog: false });
+const lampMat = new THREE.MeshBasicMaterial({ vertexColors: true, fog: false });
+
+// afterburner plume: white-hot core, orange mantle, standing shock diamonds
+const flameMat = new THREE.ShaderMaterial({
   uniforms: { uTime: atmosU.uTime }, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false,
-  vertexShader: 'varying float vZ, vL, vF; void main(){ vZ=position.z; vL=length(modelMatrix[2].xyz); vec4 mv=modelViewMatrix*vec4(position,1.0); vec3 n=normalize(normalMatrix*normal); vF=abs(dot(n,normalize(mv.xyz))); gl_Position=projectionMatrix*mv; }',
-  fragmentShader: `varying float vZ, vL, vF; uniform float uTime;
-    void main(){ float ab=smoothstep(2.0,5.0,vL), z=vZ*vL, fl=0.85+0.15*sin(uTime*61.0+z*3.0), d=pow(0.5+0.5*cos(z*3.4-0.4),6.0)*exp(-z*0.28);
-      float a=pow(1.0-vZ,1.5)*pow(vF,1.4)*fl; vec3 c=mix(vec3(2.6,1.25,0.42),vec3(4.2,2.1,0.85),ab)*a+vec3(3.4,2.7,2.0)*d*ab*vF+vec3(0.25,0.5,1.7)*exp(-z*1.6)*vF*0.8*ab;
+  vertexShader: 'varying float vZ, vL, vF; varying vec2 vA; void main(){ vZ=position.z; vL=length(modelMatrix[2].xyz); vA=position.xy; vec4 mv=modelViewMatrix*vec4(position,1.0); vec3 n=normalize(normalMatrix*normal); vF=abs(dot(n,normalize(mv.xyz))); gl_Position=projectionMatrix*mv; }',
+  fragmentShader: `varying float vZ, vL, vF; varying vec2 vA; uniform float uTime;
+    void main(){ float ab=smoothstep(2.0,5.0,vL), z=vZ*vL, t=uTime*38.0, fl=0.86+0.14*sin(t+z*2.3)*sin(t*0.61-z*1.7+atan(vA.y,vA.x)*2.0), d=pow(0.5+0.5*cos(z*3.1-0.5),7.0)*exp(-z*0.24);
+      float body=pow(max(1.0-vZ,0.0),1.25), core=pow(vF,2.2)*pow(max(1.0-vZ*1.25,0.0),0.8);
+      vec3 c=vec3(1.9,0.72,0.20)*body*pow(vF,1.1)*fl+mix(vec3(0.6,0.35,0.2),vec3(3.6,2.5,1.5),ab)*core*fl+vec3(2.6,2.1,1.6)*d*ab*vF*vF+vec3(0.2,0.45,1.5)*exp(-z*1.4)*vF*0.6*ab;
       gl_FragColor=vec4(c,1.0);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`,
 });
+const flameGeo = (rx, ry) => once(`f${rx.toFixed(2)}_${ry.toFixed(2)}`, () => { const p = []; for (let i = 0; i <= 12; i++) { const v = i / 12; p.push(new THREE.Vector2(Math.max(0.001, v < 0.12 ? 0.94 + v * 1.2 : 1.084 * (1 - Math.pow((v - 0.12) / 0.88, 1.6))), v)); } const g = new THREE.LatheGeometry(p, 16); g.rotateX(Math.PI / 2); g.scale(rx, ry, 1); g.computeVertexNormals(); return g; });
 
-export function paintColors(paintId) {
-  return (PAINTS.find((p) => p.id === paintId) || PAINTS[0]).c;
+// ---- markings: squadron number, insignia and tail art laid onto the curved surfaces
+const marks = new Map();
+function markMaterial(num, light, enemy, emblem, hi) {
+  const key = [num, light, enemy, emblem, hi].join(), N = hi ? 512 : 256; if (marks.has(key)) return marks.get(key);
+  const cv = document.createElement('canvas'); cv.width = cv.height = N; const g = cv.getContext('2d'); g.scale(N / 512, N / 512); const ink = light ? 'rgba(236,240,243,0.86)' : 'rgba(26,29,34,0.84)';
+  g.lineWidth = 12; g.strokeStyle = g.fillStyle = enemy ? 'rgba(176,34,28,0.92)' : ink;
+  if (enemy) { g.beginPath(); g.moveTo(128, 18); g.lineTo(238, 128); g.lineTo(128, 238); g.lineTo(18, 128); g.closePath(); g.fill(); g.fillStyle = 'rgba(240,226,190,0.95)'; g.beginPath(); g.moveTo(128, 74); g.lineTo(182, 128); g.lineTo(128, 182); g.lineTo(74, 128); g.closePath(); g.fill(); }
+  else { g.beginPath(); g.arc(128, 128, 104, 0, 7); g.stroke(); for (const x of [84, 128, 172]) { g.beginPath(); g.moveTo(x - 17, 58 + Math.abs(x - 128) * 0.35); g.lineTo(x + 17, 58 + Math.abs(x - 128) * 0.35); g.lineTo(x + 6, 196 - Math.abs(x - 128) * 0.5); g.closePath(); g.fill(); } } // three talons in a ring
+  if (emblem && emblem !== 'none') { g.save(); g.translate(256, 0); g.scale(4, 4); drawEmblem(g, emblem); g.restore(); }
+  g.fillStyle = ink; g.font = '700 236px "Arial Narrow", "Roboto Condensed", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(num, 256, 394, 480);
+  g.globalCompositeOperation = 'destination-out'; for (let i = 0; i < 260; i++) { g.fillStyle = `rgba(0,0,0,${Math.random() * 0.5})`; g.fillRect(Math.random() * 512, Math.random() * 512, Math.random() * 16, 1.5); } // worn paint
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  const m = patchAtmos(new THREE.MeshStandardMaterial({ map: t, transparent: true, roughness: 0.6, metalness: 0.1, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }), 'mark');
+  marks.set(key, m); return m;
+}
+const CELL = { ins: [0, 0.5, 0.5, 1], emb: [0.5, 0.5, 1, 1], num: [0, 0, 1, 0.5] };
+const foilY = (r, s) => { const x = Math.min(1, Math.max(0.001, (s - r[1]) / (r[2] - r[1]))); return 5 * (0.2969 * Math.sqrt(x) - 0.126 * x - 0.3516 * x * x + 0.2843 * x * x * x - 0.1036 * x * x * x * x) * r[r.length - 1]; };
+function markGeometry(F, emblem) {
+  return once('m' + F.a.L + F.a.wing[0][1] + (emblem ? 'e' : ''), () => {
+    const out = { body: [[], [], []], wingR: [[], [], []], wingL: [[], [], []] }, h2 = F.a.L / 2;
+    const quad = (dst, cell, n, f, nx, ny) => { const [P, U, I] = out[dst], b = P.length / 3, c = CELL[cell], e0 = f(-0.5, 0), e1 = f(0.5, 0), e2 = f(0, -0.5), e3 = f(0, 0.5), d = [0, 1, 2].map((k) => e1[k] - e0[k]), w = [0, 1, 2].map((k) => e3[k] - e2[k]), out_ = (d[1] * w[2] - d[2] * w[1]) * nx + (d[2] * w[0] - d[0] * w[2]) * ny > 0; /* face outward: markings never show through a thin wing */ for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) { const p = f(i / n - 0.5, j / n - 0.5); P.push(p[0], p[1], p[2] - h2); U.push(c[0] + (c[2] - c[0]) * (i / n), c[1] + (c[3] - c[1]) * (j / n)); } for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { const a = b + i * (n + 1) + j; if (out_) I.push(a, a + n + 1, a + 1, a + 1, a + n + 1, a + n + 2); else I.push(a, a + 1, a + n + 1, a + 1, a + n + 2, a + n + 1); } };
+    const st = (F.a.swing || {}).st || F.a.wing, x1 = st[st.length - 1][0], big = F.a.big ? 2 : 1, xc = x1 * (F.a.swing ? 0.66 : 0.62), rc = wingAt(st, xc), ch = rc[2] - rc[1], sz = Math.min(1.5 * big, ch * 0.44, x1 * 0.2), sc = rc[1] + ch * 0.45;
+    for (const [sg, up, cell] of [[1, 1, 'num'], [-1, 1, 'ins'], [1, -1, 'ins'], [-1, -1, 'num']]) quad(sg > 0 ? 'wingR' : 'wingL', cell, 6, (u, v) => { const w = cell === 'num' ? sz * 1.5 : sz, x = sg * xc + u * w * (up > 0 ? 1 : -1), s = sc - v * (cell === 'num' ? sz * 0.75 : sz), r = wingAt(st, Math.abs(x)); return [x, r[3] + up * (foilY(r, s) + 0.012), s]; }, 0, up);
+    for (const f of (F.a.fins || []).slice(0, 1)) for (const sg of [1, -1]) for (const [cell, hf, k] of emblem ? [['num', 0.3, 0.2], ['emb', 0.6, 0.27]] : [['num', 0.42, 0.24]]) { const H = f.st[f.st.length - 1][0], c = (f.cant * Math.PI) / 180, a = Math.min(H * k * (big > 1 ? 0.8 : 1), 1.6), r0 = wingAt(f.st, H * hf), mid = (r0[1] + r0[2]) / 2 - (r0[2] - r0[1]) * 0.04;
+      quad('body', cell, 4, (u, v) => { const w = cell === 'num' ? a * 2 : a, h = H * hf + v * a, s = mid - sg * u * w, r = wingAt(f.st, h), t = foilY(r, s) + 0.014; return [sg * (f.x + Math.sin(c) * h + Math.cos(c) * t), f.y + Math.cos(c) * h - Math.sin(c) * t, s]; }, sg * Math.cos(c), -Math.sin(c)); }
+    if (!F.a.big) { const s0 = F.a.canopy[0][0] * 1.05 + 0.5; for (const sg of [1, -1]) quad('body', 'num', 4, (u, v) => { const s = s0 - sg * u * 0.72, q = F.bf(s), p = ringPoint(q, 1.62 - (v * 0.36) / Math.max(0.3, q[3])); return [sg * (p[0] + 0.012), p[1], s]; }, sg, 0); }
+    const mk = ([P, U, I]) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I); g.computeVertexNormals(); return g; };
+    return { body: mk(out.body), wingR: mk(out.wingR), wingL: mk(out.wingL) };
+  });
 }
 
+export function paintColors(paintId) { return (PAINTS.find((p) => p.id === paintId) || PAINTS[0]).c; }
+
+// sweeps variable-geometry wings; deg is the extra sweep behind fully forward
+export function setSweep(mesh, deg) { const w = mesh.userData.swing; if (w) { const a = (deg * Math.PI) / 180; w[0].rotation.y = -a; w[1].rotation.y = a; } }
+
 export function buildJet(jet, look = {}) {
-  const s = jet.shape;
-  const [c1, c2, c3] = look.colors || paintColors(look.paint);
-  const L = s.L, R = s.R, wide = s.wide || 1, flat = s.flat || 0.85;
-  const g1 = [], g2 = [], g3 = [], gd = [], gw = [];
-  const group = new THREE.Group();
-  const real = jet.id ? instanceModel(jet.id, [c1, c2, c3]) : null;
-  if (real) { // imported 3D model: use it as-is and just add the engine flames
-    group.add(real.object);
-    const flames = [];
-    const er = s.engines === 1 ? R * 0.72 : R * 0.58;
-    const xs = s.engines === 1 ? [0] : [R * Math.max(0.62, wide * 0.42), -R * Math.max(0.62, wide * 0.42)];
-    for (const x of xs) {
-      const fm = new THREE.Mesh(new THREE.ConeGeometry(er * 0.75, 1, 8, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5), flameMat);
-      fm.position.set(x, 0, real.half - 0.2); fm.scale.z = 0.01;
-      group.add(fm); flames.push(fm);
-    }
-    group.userData.flames = flames; group.userData.length = L; group.userData.real = true;
-    return group;
+  const colors = look.colors || paintColors(look.paint), id = jet.id, s = jet.shape, hi = !!look.hi, group = new THREE.Group(), flames = [];
+  const pat = look.pat || PAT[look.paint] || 'lowvis', add = (g, m, parent = group) => { const o = new THREE.Mesh(g, m); parent.add(o); return o; };
+  const real = instanceModel(id, colors), F = airframe(id, hi), G = F.geo, h2 = F.a.L / 2;
+  if (real) { group.add(real.object); group.userData.real = true; }
+  else {
+    const skin = skinMaterial(id, colors, pat, hi);
+    add(G.skin, skin);
+    for (const k of ['metal', 'dark', 'store', 'cock', 'glassb']) if (G[k]) add(G[k], partMat(k));
+    if (G.glow) add(G.glow, glowMat);
+    if (G.glass) { const o = add(G.glass, partMat(hi && !F.a.big ? (F.a.gold ? 'glassGold' : 'glass') : 'glassFar')); if (hi && !F.a.big) o.renderOrder = 1; }
+    const enemy = !!look.enemy, num = look.num || String(10 + ((id.charCodeAt(0) * 7 + id.length * 13) % 89)), em = look.emblem && look.emblem !== 'none' ? look.emblem : null;
+    const M = markGeometry(F, em), mm = markMaterial(num, lum(colors[0]) < 0.36, enemy, em, hi), wings = [];
+    if (F.swing) { const { px, ps } = F.a.swing; group.userData.swing = F.swing.map((g, i) => { const sg = i ? -1 : 1, p = new THREE.Group(); p.position.set(sg * px, 0, ps - h2); for (const o of [add(g, skin, p), add(i ? M.wingL : M.wingR, mm, p)]) o.position.set(-sg * px, 0, -(ps - h2)); group.add(p); wings.push(p); return p; }); setSweep(group, 12); }
+    else { add(M.wingR, mm); add(M.wingL, mm); }
+    add(M.body, mm);
+    if (hi) for (const [x, y, z, red] of F.lights) { const o = add(once('lamp' + red, () => { const g = new THREE.SphereGeometry(0.055, 8, 6), n = g.attributes.position.count, c = new Float32Array(n * 3); for (let i = 0; i < n; i++) c.set(red ? [3, 0.15, 0.1] : [0.1, 2.6, 0.7], i * 3); g.setAttribute('color', new THREE.BufferAttribute(c, 3)); return g; }), lampMat, wings.length ? wings[red] : group); o.position.set(x - (wings.length ? wings[red].position.x : 0), y, z - h2 - (wings.length ? wings[red].position.z : 0)); }
   }
-
-  g1.push(fuselage(L, R, wide, flat, 'body'));
-  g3.push(fuselage(L, R, wide, flat, 'nose'));
-
-  // wings
-  const w = s.wing;
-  const wz = -L / 2 + w.z * L, wy = -R * flat * (w.high ? -0.5 : 0.2);
-  for (const sg of [1, -1]) {
-    const g = slab(w.span, w.root, w.tip, w.sweep, 0.3, 0.08, w.dihedral || 0, sg);
-    g.translate(sg * R * wide * 0.45, wy, wz);
-    g2.push(g);
-    if (!s.pods) { // underwing stores + wingtip rail
-      for (const f of [0.42, 0.72, 1]) {
-        const tip = f === 1;
-        const st = prep(new THREE.CylinderGeometry(tip ? 0.07 : 0.11, tip ? 0.07 : 0.11, tip ? 2.0 : 2.3, 8).rotateX(Math.PI / 2), true);
-        const ch = w.root + (w.tip - w.root) * f;
-        st.translate(sg * (R * wide * 0.45 + w.span * f), wy + (w.dihedral || 0) * f - (tip ? 0 : 0.3), wz + w.sweep * f + ch * 0.55);
-        gw.push(st);
-      }
-    }
-    if (s.lerx) {
-      const lx = slab(R * wide * 0.9 + 0.5, w.root * 0.9, 0.1, w.root * 0.85, 0.18, 0.05, 0, sg);
-      lx.translate(sg * R * wide * 0.3, wy + 0.1, wz - w.root * 0.8);
-      g1.push(lx);
-    }
-  }
-  // stabilizers
-  if (s.stab) {
-    const st = s.stab;
-    for (const sg of [1, -1]) {
-      const g = slab(st.span, st.root, st.tip, st.sweep, 0.18, 0.06, 0, sg);
-      g.translate(sg * R * wide * 0.55, 0, L / 2 - st.root - 0.2);
-      g2.push(g);
-    }
-  }
-  if (s.canard) {
-    const c = s.canard;
-    for (const sg of [1, -1]) {
-      const g = slab(c.span, c.root, c.tip, c.sweep, 0.14, 0.05, 0.15, sg);
-      g.translate(sg * R * 0.7, R * flat * 0.25, -L / 2 + c.z * L);
-      g3.push(g);
-    }
-  }
-  // fins
-  const H = s.tailH, fr = H * 1.15, ft = fr * 0.38, fs = H * 0.85;
-  const finZ = L / 2 - fr - 0.5, finY = R * flat * 0.55;
-  const cant = ((s.tailCant || 0) * Math.PI) / 180;
-  const finXs = s.tails === 2 ? [s.tailX || 1.4, -(s.tailX || 1.4)] : s.tails === 0 ? [] : [0];
-  const emblems = [];
-  for (const fx of finXs) {
-    const rot = Math.PI / 2 - Math.sign(fx) * cant;
-    const lo = slabPart(H, fr, ft, fs, 0, 0.68, 0.2, 0.08), hi = slabPart(H, fr, ft, fs, 0.68, 1, 0.2, 0.08);
-    for (const [g, list] of [[lo, g2], [hi, g3]]) { g.rotateZ(rot); g.translate(fx, finY, finZ); list.push(g); }
-    if (look.emblem && look.emblem !== 'none') {
-      const ch = fr + (ft - fr) * 0.36;
-      for (const side of [1, -1]) {
-        if (s.tails === 2 && side !== -Math.sign(fx)) continue; // outer face only
-        const pg = new THREE.PlaneGeometry(ch * 0.55, H * 0.42);
-        pg.rotateX(-Math.PI / 2); pg.rotateY(Math.PI / 2);
-        if (side < 0) pg.rotateZ(Math.PI);
-        pg.translate(H * 0.36, side * 0.13, fs * 0.36 + ch * 0.5);
-        pg.rotateZ(rot); pg.translate(fx, finY, finZ);
-        emblems.push(pg);
-      }
-    }
-  }
-  // intakes
-  const box = (sx, sy, sz, x, y, z) => { const g = prep(new THREE.BoxGeometry(sx, sy, sz)); g.translate(x, y, z); return g; };
-  if (s.intakes === 'side') for (const sg of [1, -1]) g1.push(box(R * 0.7, R * flat * 1.1, L * 0.3, sg * R * wide * 0.8, -R * flat * 0.1, -L * 0.08));
-  else if (s.intakes === 'chin') g1.push(box(R * 1.1 * wide, R * 0.7, L * 0.34, 0, -R * flat * 0.85, -L * 0.06));
-  else if (s.intakes === 'under') for (const sg of [1, -1]) g1.push(box(R * 0.9, R * 0.75, L * 0.36, sg * R * wide * 0.5, -R * flat * 0.9, L * 0.0));
-
-  // canopy
-  const cg = new THREE.SphereGeometry(1, 14, 10);
-  cg.scale(R * 0.6, R * 0.62, L * 0.13); cg.translate(0, R * flat * 0.62, -L / 2 + L * 0.27);
-  group.add(new THREE.Mesh(cg, canopyMaterial()));
-
-  // engines + flames
-  const flames = [];
-  const engR = s.engines === 1 ? R * 0.72 : R * 0.58;
-  let engX = s.engines === 1 ? [0] : [R * Math.max(0.62, wide * 0.42), -R * Math.max(0.62, wide * 0.42)];
-  let engY = 0, engZ = L / 2 - 0.2;
-  if (s.intakes === 'pods') {
-    engX = [1.7, -1.7]; engY = R * 0.95; engZ = L * 0.34;
-    for (const x of engX) { const pg = prep(new THREE.CylinderGeometry(engR * 1.15, engR * 1.05, L * 0.24, 10).rotateX(Math.PI / 2)); pg.translate(x, engY, engZ - L * 0.12); g1.push(pg); }
-  }
-  for (const x of engX) {
-    const ng = prep(new THREE.CylinderGeometry(engR * 0.8, engR, 1.2, 16, 1, true).rotateX(-Math.PI / 2), true);
-    ng.translate(x, engY, engZ + 0.5); gd.push(ng);
-    for (let i = 0; i < 12; i++) { // nozzle petals
-      const pt = prep(new THREE.BoxGeometry(engR * 0.42, 0.06, 0.95)), a = (i / 12) * Math.PI * 2;
-      pt.rotateX(-0.14); pt.translate(0, engR * 0.97, 0); pt.rotateZ(a); pt.translate(x, engY, engZ + 0.75); gd.push(pt);
-    }
-    const fg = new THREE.ConeGeometry(engR * 0.75, 1, 8, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5);
-    const fm = new THREE.Mesh(fg, flameMat);
-    fm.position.set(x, engY, engZ + 0.9); fm.scale.z = 0.01;
-    group.add(fm); flames.push(fm);
-  }
-  if (!s.pods) { // pitot probe, spine antenna and missile fins
-    const pb = prep(new THREE.CylinderGeometry(0.02, 0.045, 1.5, 6).rotateX(Math.PI / 2), true); pb.translate(0, 0, -L / 2 - 0.6); gd.push(pb);
-    g2.push(box(0.05, 0.42, 0.6, 0, R * flat + 0.12, -L * 0.02));
-    for (const sg of [1, -1]) for (const f of [0.42, 0.72]) {
-      const mx = sg * (R * wide * 0.45 + w.span * f), my = wy + (w.dihedral || 0) * f - 0.3, mz = wz + w.sweep * f + (w.root + (w.tip - w.root) * f) * 0.55;
-      for (const e of [-0.85, 0.95]) { gw.push(box(0.62, 0.025, 0.28, mx, my, mz + e)); gw.push(box(0.025, 0.62, 0.28, mx, my, mz + e)); }
-      gd.push(box(0.09, 0.22, 1.1, mx, my + 0.18, mz));
-    }
-  }
-  // extra engine pods (large aircraft)
-  for (const p of s.pods || []) {
-    const pg = prep(new THREE.CylinderGeometry(p.r, p.r * 0.85, p.len, 14).rotateX(Math.PI / 2), true);
-    pg.translate(p.x, p.y, p.z); gd.push(pg);
-  }
-  if (s.stripe) { // livery cheat line
-    for (const sg of [1, -1]) g3.push(box(0.12, R * 0.22, L * 0.7, sg * R * wide * 1.0, 0, 0));
-  }
-
-  const add = (list, m) => { if (list.length) group.add(new THREE.Mesh(mergeGeometries(list), m)); };
-  add(g1, skinMat(c1)); add(g2, skinMat(c2)); add(g3, skinMat(c3)); add(gd, mat(0x2a2d31, 60)); add(gw, mat(0xaab1b8));
-  if (emblems.length) {
-    group.add(new THREE.Mesh(mergeGeometries(emblems), new THREE.MeshLambertMaterial({ map: emblemTexture(look.emblem), transparent: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 })));
-  }
-  if (gfx.shadow) group.traverse((o) => { if (o.isMesh && !flames.includes(o)) { o.castShadow = true; o.receiveShadow = true; } });
-  group.userData.flames = flames;
-  group.userData.length = L;
+  for (const e of F.exits) { const f = add(flameGeo(e.rx * (e.fan ? 0.7 : 1), e.ry * (e.fan ? 0.7 : 1)), flameMat); f.position.set(e.x, e.y, e.z); f.scale.z = 0.01; flames.push(f); }
+  if (gfx.shadow) group.traverse((o) => { if (o.isMesh && !flames.includes(o) && !o.material.transparent) { o.castShadow = true; o.receiveShadow = true; } });
+  group.userData.flames = flames; group.userData.length = s.L;
   return group;
 }
 
 export const BIG_SHAPES = {
-  bomber: {
-    name: 'B-52 Anvil', tier: 3,
-    shape: { L: 36, R: 2.0, flat: 1, wing: { type: 'swept', span: 17, root: 8, tip: 2.6, sweep: 7, z: 0.34, high: true }, tails: 1, tailH: 6.5, stab: { span: 6.5, root: 4.5, tip: 2, sweep: 3 }, engines: 0, intakes: 'none',
-      pods: [{ x: 5.5, y: 0.2, z: -1, r: 1.0, len: 5 }, { x: -5.5, y: 0.2, z: -1, r: 1.0, len: 5 }, { x: 10.5, y: 0.2, z: 2.6, r: 1.0, len: 5 }, { x: -10.5, y: 0.2, z: 2.6, r: 1.0, len: 5 }] },
-    colors: [0x5d6a58, 0x4a5647, 0x2c332b],
-  },
-  transport: {
-    name: 'VC-25 Sovereign', tier: 3,
-    shape: { L: 46, R: 2.7, flat: 1, stripe: true, wing: { type: 'swept', span: 20, root: 9, tip: 2.4, sweep: 9, z: 0.36, dihedral: 1.6 }, tails: 1, tailH: 8, stab: { span: 7.5, root: 5, tip: 2, sweep: 3.6 }, engines: 0, intakes: 'none',
-      pods: [{ x: 7, y: -1.6, z: -2.5, r: 1.3, len: 5.5 }, { x: -7, y: -1.6, z: -2.5, r: 1.3, len: 5.5 }, { x: 13, y: -0.9, z: 1.5, r: 1.3, len: 5.5 }, { x: -13, y: -0.9, z: 1.5, r: 1.3, len: 5.5 }] },
-    colors: [0xeef2f6, 0xdfe5eb, 0x2a57a8],
-  },
+  bomber: { id: 'bomber', name: 'B-52 Anvil', tier: 3, shape: frameShape('bomber'), colors: [0x5d6a58, 0x4a5647, 0x2c332b], pat: 'camo' },
+  transport: { id: 'transport', name: 'VC-25 Sovereign', tier: 3, shape: frameShape('transport'), colors: [0xeef2f6, 0xdfe5eb, 0x2a57a8], pat: 'squad' },
 };
-export function buildBig(kind, colors) {
+export function buildBig(kind, colors, enemy) {
   const d = BIG_SHAPES[kind];
-  return buildJet(d, { colors: colors || d.colors });
+  return buildJet(d, { colors: colors || d.colors, pat: d.pat, enemy });
 }
 
 // ---------- ground / sea units ----------

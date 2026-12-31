@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { save } from './save.js';
 import { JET_BY_ID, JETS } from './data.js';
-import { buildJet } from './models.js';
+import { buildJet, buildBig } from './models.js';
 import { Game } from './game.js';
 import { HUD } from './hud.js';
 import { Input } from './input.js';
@@ -61,6 +61,7 @@ class Hangar {
   }
   refresh() { if (this.cur) this.setJet(...this.cur); }
   setJet(jet, look) {
+    look = { ...look, hi: true };
     this.cur = [jet, look];
     const key = jet.id + JSON.stringify(look);
     if (key === this.key) return;
@@ -70,7 +71,7 @@ class Hangar {
     this.mesh = buildJet(jet, look);
     this.mesh.position.y = 2.6 + jet.shape.R;
     this.shadow.scale.set(jet.shape.wing.span * 2.6, 1, jet.shape.L * 1.25);
-    for (const f of this.mesh.userData.flames) f.scale.set(0.45, 0.45, 0.6);
+    for (const f of this.mesh.userData.flames) f.scale.set(0.6, 0.6, 0.7);
     this.pivot.add(this.mesh);
     if (gfx.q >= 1) { // floor reflection: a mirrored copy under the semi-glossy floor
       this.mirror = this.mesh.clone(true); this.mirror.scale.y = -1; this.mirror.position.y = -this.mesh.position.y;
@@ -265,7 +266,7 @@ class App {
 
 window.addEventListener('DOMContentLoaded', async () => {
   try { await loadModels((id) => (JET_BY_ID[id] ? JET_BY_ID[id].shape.L : 0)); } catch (e) { /* procedural models only */ }
-  try { window.app = new App(); window.__dbg = { gfx, AIPilot, CAMPAIGN, buildMode, buildSpecial, save, canyonCenter }; }
+  try { window.app = new App(); window.__dbg = { gfx, JET_BY_ID, buildBig, AIPilot, CAMPAIGN, buildMode, buildSpecial, save, canyonCenter }; }
   catch (e) {
     document.body.insertAdjacentHTML('beforeend', `<div style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font:16px sans-serif;padding:24px;text-align:center;background:#0a1017">This device could not start the 3D renderer (WebGL).<br>${String(e && e.message || e)}</div>`);
     throw e;

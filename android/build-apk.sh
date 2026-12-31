@@ -21,7 +21,7 @@ fi
 
 aapt2 compile --dir res -o "$B/res.zip"
 aapt2 link -o "$B/unsigned.apk" -I "$ANDROID_JAR" --manifest AndroidManifest.xml -A "$B/assets" --java "$B/gen" \
-  --min-sdk-version 24 --target-sdk-version 34 --version-code "${VERSION_CODE:-2}" --version-name "${VERSION_NAME:-1.1}" "$B/res.zip"
+  --min-sdk-version 24 --target-sdk-version 34 --version-code "${VERSION_CODE:-3}" --version-name "${VERSION_NAME:-1.2}" "$B/res.zip"
 
 javac -nowarn -source 8 -target 8 -bootclasspath "$ANDROID_JAR" -d "$B/classes" $(find src "$B/gen" -name '*.java') 2>&1 | grep -v -E "warning|^Note|^[0-9]+ warning|Picked up" || true
 if command -v d8 >/dev/null 2>&1; then d8 --min-api 24 --lib "$ANDROID_JAR" --output "$B" $(find "$B/classes" -name '*.class')

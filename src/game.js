@@ -98,7 +98,7 @@ export class Game {
     this.aimCone = this.ctlMode === 'easy' ? 0.13 : 0.06; // angular radius of the gun circle
     this.inCircle = false;
     this.boostMode = (this.settings.speed || 'boost') === 'boost'; // boost/brake vs manual throttle
-    this.retarget = 0; this.zoom = 0; this.boost = 1; this.boostLock = false;
+    this.retarget = 0; this.zoom = 0; this.kick = 0; this.boost = 1; this.boostLock = false;
     // campaign difficulty setting (battle modes / special ops carry their own)
     const cd = mission.campaign ? this.settings.difficulty || 'normal' : 'normal';
     this.skillMul = cd === 'easy' ? 0.6 : cd === 'hard' ? 1.3 : 1;
@@ -110,6 +110,8 @@ export class Game {
     const st = mission.start || { x: 0, y: 2000, z: 6000, heading: 0 };
     this.addPlayer(st);
     if (mission.setup) mission.setup(this);
+    // build this tier's shapes and paint now, so a new enemy wave does not stutter
+    if (!mission.free) for (const id of jetsOfTier(mission.tier || 1)) if (!this.aircraft.some((a) => a.jet.id === id && a.team === 1)) { const c = ENEMY_PAINTS[(id.length * 3 + id.charCodeAt(1)) % ENEMY_PAINTS.length]; buildJet(JET_BY_ID[id], { colors: c, enemy: true, pat: c[0] === 0x4a4f58 ? 'splinter' : 'camo' }); }
     this.nextPhase();
     sfx.engineStart();
   }
@@ -121,7 +123,7 @@ export class Game {
     const y = st.agl ? this.world.surfaceAt(st.x, st.z) + st.agl : st.y;
     const p = new Aircraft(this, {
       isPlayer: true, team: 0, name: 'You', jet, stats: computeStats(jet, js.up), x: st.x, y, z: st.z, heading: st.heading || 0,
-      mesh: buildJet(jet, { paint: js.paint, emblem: js.emblem }), slots: makeSlots(jet, js.a, js.b), flares: jet.flares,
+      mesh: buildJet(jet, { paint: js.paint, emblem: js.emblem, hi: true }), slots: makeSlots(jet, js.a, js.b), flares: jet.flares,
       trailColor: new THREE.Color(trail.c), speed: st.speed,
     });
     this.player = p; this.aircraft.push(p);
@@ -133,13 +135,13 @@ export class Game {
     if (team === 1) skill = clamp(skill * this.skillMul, 0.03, 0.98);
     const l = Math.round(skill * 3);
     const stats = computeStats(jet, { engine: l, airframe: l, armor: l, avionics: l, gun: l });
-    const colors = team === 1 ? ENEMY_PAINTS[o.ace ? 0 : (Math.random() * ENEMY_PAINTS.length) | 0] : ALLY_PAINT;
+    const colors = team === 1 ? ENEMY_PAINTS[o.ace ? 0 : (jetId.length * 3 + jetId.charCodeAt(1)) % ENEMY_PAINTS.length] : ALLY_PAINT;
     const ir = jet.tier >= 4 ? 'ir3' : jet.tier >= 3 ? 'ir2' : 'ir1';
     const slots = [{ def: WEAPONS[ir], count: jet.tier >= 3 ? 4 : 2, max: 4, cd: 0 }];
     if (o.role === 'striker') slots.push({ def: WEAPONS.agm, count: 4, max: 4, cd: 0 });
     const ac = new Aircraft(this, {
       team, jet, stats, x, y, z, heading, name: o.name || (team === 1 ? jet.name : ++this.allyN === 2 ? 'Echo' : 'Falcon ' + this.allyN),
-      mesh: buildJet(jet, { colors, emblem: o.ace ? 'skull' : 'none' }), slots, flares: Math.round(3 + skill * 8),
+      mesh: buildJet(jet, { colors, emblem: o.ace ? 'skull' : 'none', enemy: team === 1, pat: team === 1 ? (o.ace || colors[0] === 0x4a4f58 ? 'splinter' : 'camo') : 'lowvis', num: String(11 + ((Math.random() * 6) | 0) * 7) }), slots, flares: Math.round(3 + skill * 8),
       role: o.role, protect: o.protect, prefer: o.prefer, hpMul: o.hpMul, trailColor: o.ace ? new THREE.Color(0xff5040) : new THREE.Color(0xffffff),
     });
     ac.ai = new AIPilot(ac, skill);
@@ -168,7 +170,7 @@ export class Game {
     const stats = { maxSpeed: 250, accel: 9, turn: 12 * D, roll: 30 * D, hp: o.hp || 700, corner: 140, stall: 60, lockTime: 1, lockRange: 1, gunDmg: 1, gunHeat: 1, stealth: 1 };
     const colors = o.colors || (team === 1 ? (kind === 'bomber' ? [0x54493f, 0x40382f, 0x8a2a22] : [0xe9e4dc, 0xd6cfc4, 0xa8322a]) : d.colors);
     const ac = new Aircraft(this, {
-      kind, team, jet: d, stats, x, y, z, heading, name: o.name || d.name, mesh: buildBig(kind, colors), gun: null, flares: 10,
+      kind, team, jet: d, stats, x, y, z, heading, name: o.name || d.name, mesh: buildBig(kind, colors, team === 1), gun: null, flares: 10,
       radius: kind === 'bomber' ? 24 : 28, speed: o.speed || 185, waypoints: o.waypoints, cruise: o.speed || 185, essential: o.essential,
     });
     ac.ai = new AIPilot(ac, 0.5);
@@ -544,7 +546,9 @@ export class Game {
       p.mesh.visible = !p.removed;
       const s = p.half / 7;
       const zm = this.zoom;
-      _a.set(0, (4.2 + 1.8 * zm) * s, (19 - 2 * zm) * s + (p.ab ? 2 : 0)).applyQuaternion(this.camQ);
+      // on boost the jet surges ahead and the lens widens; both ease in and out
+      this.kick += ((p.ab ? 1 : 0) - this.kick) * Math.min(1, dt * (p.ab ? 2.6 : 1.6));
+      _a.set(0, (4.2 + 1.8 * zm) * s, (17.5 - 2 * zm) * s + this.kick * 5.5).applyQuaternion(this.camQ);
       cam.position.copy(p.pos).add(_a);
     }
     cam.quaternion.copy(this.camQ);
@@ -563,7 +567,7 @@ export class Game {
       if (d < 1700 && p.fwd.angleTo(_b) < 0.5) zt = 0.35;
     }
     this.zoom += (zt - this.zoom) * Math.min(1, dt * (zt > this.zoom ? 5 : 2.5));
-    const fov = (62 + 12 * clamp((p.speed - 150) / 250, 0, 1) + (p.ab ? 5 : 0)) * (1 - 0.36 * this.zoom);
+    const fov = (62 + 12 * clamp((p.speed - 150) / 250, 0, 1) + 11 * this.kick * (1 - this.zoom)) * (1 - 0.36 * this.zoom);
     if (Math.abs(fov - cam.fov) > 0.05) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 5); cam.updateProjectionMatrix(); this.fx.setViewport(window.innerHeight, cam.fov); }
   }
   resize(w, h) { this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); this.fx.setViewport(h, this.camera.fov); }

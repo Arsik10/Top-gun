@@ -1,7 +1,7 @@
 // Aircraft and ground units: flight model, damage model, weapons.
 import * as THREE from 'three';
 import { WEAPONS, SAM_MISSILE } from './data.js';
-import { buildGround, GROUND } from './models.js';
+import { buildGround, GROUND, setSweep } from './models.js';
 import { sfx } from './audio.js';
 
 const V = THREE.Vector3;
@@ -43,7 +43,7 @@ export class Aircraft {
     this.essential = !!o.essential;
     this.kills = 0; this.lastHitBy = null; this.fxT = 0; this.jinkT = 0; this.turretCd = Math.random() * 2; this.turretBurst = 0;
     this.half = (this.jet.shape ? this.jet.shape.L : 14) / 2;
-    this.span = this.jet.shape ? this.jet.shape.wing.span : 5;
+    this.tip = this.jet.shape.tip; // wingtip: outboard, up, behind the nose
     this.ai = null;
   }
   axes() {
@@ -163,10 +163,11 @@ export class Aircraft {
 
     // visuals
     this.mesh.position.copy(this.pos); this.mesh.quaternion.copy(this.quat);
+    if (this.mesh.userData.swing) { this.sweep = (this.sweep || 0) + (clamp((this.speed - 130) / 170, 0, 1) * 46 - (this.sweep || 0)) * Math.min(1, dt * 1.5); setSweep(this.mesh, this.sweep); }
     const fl = this.mesh.userData.flames;
     if (fl && fl.length) {
-      const len = this.ab ? 6.5 + Math.random() * 1.5 : 0.3 + this.throttle * 1.2;
-      const wd = this.ab ? 1 : 0.5;
+      const len = this.ab ? 7.5 + Math.random() * 1.2 : 0.3 + this.throttle * 1.3;
+      const wd = this.ab ? 1 : 0.62;
       for (const f of fl) f.scale.set(wd, wd, len);
     }
     this.fxT -= dt;
@@ -179,7 +180,7 @@ export class Aircraft {
         const a = clamp((Math.abs(this.gload) - 2.5) / 6, 0.08, 0.6);
         const c = this.trailColor;
         for (const sg of [1, -1]) {
-          _v.copy(this.pos).addScaledVector(this.right, sg * (this.span + 0.5)).addScaledVector(this.fwd, -this.half * 0.3);
+          _v.copy(this.pos).addScaledVector(this.right, sg * this.tip[0]).addScaledVector(this.up, this.tip[1]).addScaledVector(this.fwd, this.half - this.tip[2]);
           fx.trail(_v, c.r, c.g, c.b, 1.6, 1.3, a);
         }
       }
