@@ -87,11 +87,10 @@ export class UI {
 
   // ------------------------------------------------------------ screens
   vMain() {
-    const [t1, t2] = GAME_TITLE.split(' ');
     const done = CAMPAIGN.filter((m) => save.stars(m.id)).length;
     return `${this.topbar('')}
     <div class="main">
-      <div class="logo"><span>${t1}</span><b>${t2 || ''}</b><em>OFFLINE JET COMBAT</em></div>
+      <div class="logo"><img src="logo.svg" alt="${GAME_TITLE}"><em>OFFLINE JET COMBAT</em></div>
       <div class="grid2">
         <button class="btn big pri" data-act="go:campaign">CAMPAIGN<small>${done}/${CAMPAIGN.length} missions complete</small></button>
         <button class="btn big" data-act="go:special">SPECIAL OPS<small>Six operations, both sides</small></button>
@@ -242,7 +241,7 @@ export class UI {
       <div class="set fx"><div><b>Effects</b><span>The Graphics level picks a set. Switch any of them yourself; ground and paint effects apply from the next mission. Fewer effects run cooler.</span></div>
         <div class="fxs">${EFFECTS.map((e) => `<button class="chip ${resolveFx(s)[e.id] ? 'sel' : ''}" data-act="fx:${e.id}" title="${e.desc}">${e.name}</button>`).join('')}${s.fx && Object.keys(s.fx).length ? '<button class="chip" data-act="fx:reset">↺ Reset</button>' : ''}</div></div>
       ${tg('sound', 'Sound', 'Engine, weapons and warnings.')}
-      <div class="set"><div><b>Controls (PC)</b><span>W/S climb and dive (S = nose up) · A/D bank and turn · Q/E barrel roll · Shift afterburner, Ctrl throttle down (manual throttle) · Space gun · F fire weapon · R switch weapon · T target · G flares · B brake · hold V or middle mouse and move the mouse to look around · C camera · Esc pause</span></div></div>
+      <div class="set"><div><b>Controls (PC)</b><span>S climb, W dive · A/D bank and turn · Q/E barrel roll · Shift afterburner, Ctrl throttle down (manual throttle) · Space gun · F fire weapon · R switch weapon · T target · G flares · B brake · hold V or middle mouse and move the mouse to look around · C camera · Esc pause</span></div></div>
       <div class="set"><div><b>Reset progress</b><span>Erase all progress and purchases.</span></div><button class="btn sm red" data-act="reset">RESET</button></div>
     </div>`;
   }
@@ -254,7 +253,7 @@ export class UI {
       <button class="btn big pri" data-act="resume">RESUME</button>
       <button class="btn big" data-act="restart">RESTART MISSION</button>
       <button class="btn big" data-act="quit">RETURN TO BASE</button>
-      <p class="hint">W/S climb/dive · A/D bank · Q/E barrel roll · Shift afterburner · B brake · Space gun · F weapon · R switch · T target · G flares · V look around · C camera</p></div>`;
+      <p class="hint">${this.app.touchOn ? 'Stick: bank, climb, dive, flip and loop · swipe the right side to look around · hold GUN to aim close-up' : 'S climb · W dive · A/D bank · Q/E barrel roll · Shift afterburner · B brake · Space gun · F weapon · R switch · T target · G flares · V look around · C camera'}</p></div>`;
   }
   showResult(r) {
     const m = r.mission;

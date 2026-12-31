@@ -3,7 +3,7 @@
 
 import { frameShape } from './airframes.js';
 
-export const GAME_TITLE = 'SKY TALON';
+export const GAME_TITLE = 'SKYREND';
 
 export const HANGAR_FOR_TIER = { 1: 1, 2: 3, 3: 6, 4: 10, 5: 14 };
 export const MAX_LEVEL = 20;

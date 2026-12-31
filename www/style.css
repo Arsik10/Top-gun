@@ -49,10 +49,8 @@ p { color: #c3cfd8; line-height: 1.45; margin: 0.4em 0 0.8em; }
 .row { display: flex; align-items: center; gap: 1em; margin-bottom: 1em; }
 
 .main { position: absolute; left: max(2.2em, env(safe-area-inset-left)); top: 3.4em; bottom: 1em; width: min(46%, 34em); display: flex; flex-direction: column; justify-content: center; gap: 1em; }
-.logo { line-height: 0.9; font-style: italic; text-shadow: 0 4px 24px rgba(0, 0, 0, 0.7); }
-.logo span { font-size: 3.6em; font-weight: 300; letter-spacing: 0.12em; }
-.logo b { font-size: 3.6em; font-weight: 900; letter-spacing: 0.06em; color: var(--amber); margin-left: 0.15em; }
-.logo em { display: block; font-size: 0.8em; letter-spacing: 0.5em; color: var(--cyan); margin-top: 0.9em; font-style: normal; font-weight: 600; }
+.logo img { display: block; width: 100%; max-width: 27em; height: clamp(3.6em, 21vh, 9em); object-fit: contain; object-position: left center; filter: drop-shadow(0 4px 18px rgba(0, 0, 0, 0.6)); }
+.logo em { display: block; font-size: 0.8em; letter-spacing: 0.5em; color: var(--cyan); margin-top: 0.5em; font-style: normal; font-weight: 600; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6em; }
 .load { font-size: 0.86em; color: var(--dim); background: rgba(9, 15, 23, 0.7); border-left: 3px solid var(--cyan); padding: 0.55em 0.8em; line-height: 1.5; }
 .load b { color: var(--txt); font-size: 1.1em; }

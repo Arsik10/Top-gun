@@ -90,6 +90,66 @@ class Particles {
   dispose() { this.scene.remove(this.points); this.points.geometry.dispose(); this.mat.dispose(); }
 }
 
+// Wingtip vapour: every trail is a continuous camera-facing strip, all of them in one mesh and one draw call.
+const RIBS = 30, RPTS = 48;
+class Ribbons {
+  constructor(scene) {
+    const nv = RIBS * RPTS * 2, side = new Float32Array(nv), idx = new Uint16Array(RIBS * (RPTS - 1) * 6);
+    this.pos = new Float32Array(nv * 3); this.col = new Float32Array(nv * 4);
+    for (let i = 0; i < nv; i++) side[i] = i % 2 ? 1 : -1;
+    for (let r = 0, k = 0; r < RIBS; r++) for (let i = 0; i < RPTS - 1; i++) { const a = (r * RPTS + i) * 2; idx.set([a, a + 1, a + 2, a + 1, a + 3, a + 2], k); k += 6; }
+    const g = (this.geo = new THREE.BufferGeometry());
+    g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage)); g.setAttribute('rcol', new THREE.BufferAttribute(this.col, 4).setUsage(THREE.DynamicDrawUsage)); g.setAttribute('side', new THREE.BufferAttribute(side, 1)); g.setIndex(new THREE.BufferAttribute(idx, 1));
+    this.mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, defines: gfx.smoke ? { LIT: '' } : {}, uniforms: { ...atmosU },
+      vertexShader: 'attribute vec4 rcol; attribute float side; varying vec4 vC; varying float vS; varying vec3 vW; void main(){ vC = rcol; vS = side; vW = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `varying vec4 vC; varying float vS; varying vec3 vW; ${ATMOS}
+        void main(){ float k = 1.0 - vS * vS; vec3 c = pow(vC.rgb, vec3(2.2));
+        #ifdef LIT
+          vec3 V = normalize(vW - cameraPosition); c *= skyLut(vec3(V.x, 0.6, V.z)) * 0.7 + uSunCol * 0.75;
+        #endif
+        vec4 ae = aerial(vW, cameraPosition); c = c * ae.a + ae.rgb;
+        gl_FragColor = vec4(c, vC.a * k * k * smoothstep(5.0, 26.0, distance(vW, cameraPosition)));
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        }` });
+    this.mesh = new THREE.Mesh(g, this.mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = 4; scene.add(this.mesh); this.scene = scene;
+    this.list = []; this.t = 0;
+  }
+  // moves the live end of a trail to (x, y, z); a = strength there, 0 = none. Returns the trail to pass in next time.
+  feed(o, x, y, z, c, a, life) {
+    if (!o || o.dead) { if (a <= 0 || this.list.length >= RIBS) return null; o = { p: new Float32Array(RPTS * 5), n: 0, r: c.r, g: c.g, b: c.b, life, dead: false }; this.list.push(o); }
+    const p = o.p; let n = o.n;
+    if (n >= 2) { // the last point rides on the wingtip until it is far enough from the one before
+      const i = (n - 1) * 5, j = i - 5, dx = p[i] - p[j], dy = p[i + 1] - p[j + 1], dz = p[i + 2] - p[j + 2];
+      if (dx * dx + dy * dy + dz * dz < 81 || (a <= 0 && p[j + 3] <= 0)) { p[i] = x; p[i + 1] = y; p[i + 2] = z; p[i + 3] = a; p[i + 4] = 0; return o; }
+      if (n === RPTS) { p.copyWithin(0, 5); n--; }
+    }
+    p.set([x, y, z, a, 0], n * 5); o.n = n + 1; return o;
+  }
+  draw(cam, dt) {
+    const { pos, col, list } = this; let k = 0;
+    for (const o of list) {
+      const p = o.p; let cut = 0;
+      for (let i = 0; i < o.n; i++) { p[i * 5 + 4] += dt / o.life; if (p[i * 5 + 4] >= 1) cut = i + 1; }
+      if (cut) { p.copyWithin(0, cut * 5, o.n * 5); o.n -= cut; }
+      if (o.n < 1) { o.dead = true; continue; }
+      const base = k++ * RPTS * 2;
+      for (let i = 0; i < RPTS; i++) {
+        const q = Math.min(i, o.n - 1), e = q * 5, f = Math.min(q + 1, o.n - 1) * 5, b = Math.max(q - 1, 0) * 5, x = p[e], y = p[e + 1], z = p[e + 2];
+        const tx = p[f] - p[b], ty = p[f + 1] - p[b + 1], tz = p[f + 2] - p[b + 2], vx = x - cam.x, vy = y - cam.y, vz = z - cam.z;
+        let nx = ty * vz - tz * vy, ny = tz * vx - tx * vz, nz = tx * vy - ty * vx; const l = Math.hypot(nx, ny, nz) || 1, age = p[e + 4], w = Math.max(0.16 + 1.15 * age, Math.hypot(vx, vy, vz) * 0.0011) / l;
+        nx *= w; ny *= w; nz *= w; const v = (base + i * 2) * 3, c = (base + i * 2) * 4, a = p[e + 3] * (1 - age) * (1 - age);
+        pos[v] = x - nx; pos[v + 1] = y - ny; pos[v + 2] = z - nz; pos[v + 3] = x + nx; pos[v + 4] = y + ny; pos[v + 5] = z + nz;
+        col[c] = col[c + 4] = o.r; col[c + 1] = col[c + 5] = o.g; col[c + 2] = col[c + 6] = o.b; col[c + 3] = col[c + 7] = a;
+      }
+    }
+    if (list.some((o) => o.dead)) this.list = list.filter((o) => !o.dead);
+    this.mesh.visible = k > 0; this.geo.setDrawRange(0, k * (RPTS - 1) * 6);
+    for (const [n, s] of [['position', 3], ['rcol', 4]]) { const at = this.geo.attributes[n]; at.clearUpdateRanges(); at.addUpdateRange(0, k * RPTS * 2 * s); at.needsUpdate = true; }
+  }
+  dispose() { this.scene.remove(this.mesh); this.geo.dispose(); this.mat.dispose(); }
+}
+
 const rnd = (a = 1) => (Math.random() - 0.5) * 2 * a;
 
 export class FX {
@@ -97,7 +157,7 @@ export class FX {
     this.q = quality;
     this.smoke = new Particles(scene, quality >= 1 ? 2200 : 1100, false);
     this.fire = new Particles(scene, quality >= 1 ? 1600 : 800, true);
-    this.scene = scene;
+    this.scene = scene; this.ribbons = new Ribbons(scene);
     // tracers
     this.maxB = 700;
     const bg = new THREE.BoxGeometry(0.35, 0.35, 1).translate(0, 0, 0.5);
@@ -163,5 +223,5 @@ export class FX {
   splash(p) {
     for (let i = 0; i < 6; i++) this.smoke.emit(p.x + rnd(4), 1, p.z + rnd(4), rnd(10), 18 + Math.random() * 20, rnd(10), 1.2, 8, 26, 0.9, 0.95, 1, 0.7, 0.5, 30);
   }
-  dispose() { this.smoke.dispose(); this.fire.dispose(); this.scene.remove(this.tracers); this.tracers.geometry.dispose(); this.tracers.material.dispose(); }
+  dispose() { this.smoke.dispose(); this.fire.dispose(); this.ribbons.dispose(); this.scene.remove(this.tracers); this.tracers.geometry.dispose(); this.tracers.material.dispose(); }
 }

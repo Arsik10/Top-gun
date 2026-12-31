@@ -1,6 +1,6 @@
 {
-  "name": "sky-talon",
-  "version": "1.0.0",
+  "name": "skyrend",
+  "version": "1.3.0",
   "private": true,
   "description": "Offline 3D jet combat game for PC and Android",
   "scripts": {

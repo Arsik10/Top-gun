@@ -39,7 +39,7 @@ export class Aircraft {
     this.alive = true; this.dying = 0; this.removed = false;
     this.mesh = o.mesh; this.mesh.position.copy(this.pos); this.mesh.quaternion.copy(this.quat);
     g.scene.add(this.mesh);
-    this.trailColor = o.trailColor || null;
+    this.trailColor = o.trailColor || null; this.vapour = [null, null];
     this.role = o.role || 'fighter'; this.protect = o.protect || null; this.prefer = o.prefer || null;
     this.waypoints = o.waypoints || null; this.wp = 0; this.arrived = false; this.cruise = o.cruise || 0;
     this.essential = !!o.essential;
@@ -175,13 +175,12 @@ export class Aircraft {
         _v.copy(this.pos).addScaledVector(this.fwd, -this.half); fx.trail(_v, 0.16, 0.16, 0.17, hpF < 0.25 ? 6.5 : 5, 1.9, hpF < 0.25 ? 0.7 : 0.4);
         if (hpF < 0.25) fx.flame(_v, 5);
       }
-      if (this.trailColor && (this.isPlayer || Math.abs(this.gload) > 5)) {
-        const a = clamp((Math.abs(this.gload) - 2.5) / 6, 0.08, 0.6);
-        const c = this.trailColor;
-        for (const sg of [1, -1]) {
-          _v.copy(this.pos).addScaledVector(this.right, sg * this.tip[0]).addScaledVector(this.up, this.tip[1]).addScaledVector(this.fwd, this.half - this.tip[2]);
-          fx.trail(_v, c.r, c.g, c.b, 1.6, 1.3, a);
-        }
+    }
+    if (this.trailColor) { // wingtip vapour: always faintly there on the player's jet, thick in hard turns
+      const gl = Math.abs(this.gload), a = this.isPlayer ? clamp((gl - 2) / 6, 0.1, 0.62) : gl > 5 ? clamp((gl - 3.5) / 6, 0, 0.55) : 0;
+      for (let i = 0; i < 2; i++) {
+        _v.set(i ? -this.tip[0] : this.tip[0], this.tip[1], this.tip[2] - this.half).applyQuaternion(this.mesh.quaternion).add(this.pos);
+        this.vapour[i] = fx.ribbons.feed(this.vapour[i], _v.x, _v.y, _v.z, this.trailColor, a, this.isPlayer ? 1.7 : 1.2);
       }
     }
   }

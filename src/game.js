@@ -508,7 +508,7 @@ export class Game {
     this.updateMission(dt);
     this.updateCamera(dt, ctl);
     this.world.update(this.camera.position, dt, this.player);
-    this.fx.drawBullets(this.bullets);
+    this.fx.drawBullets(this.bullets); this.fx.ribbons.draw(this.camera.position, dt);
 
     for (const f of this.feed) f.t -= dt;
     if (this.feed.length && this.feed[0].t <= 0) this.feed.shift();
