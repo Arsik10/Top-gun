@@ -1,7 +1,7 @@
-// Aircraft and ground units: flight model, damage model, weapons.
+// Aircraft and ground units: flight, damage, weapons.
 import * as THREE from 'three';
 import { WEAPONS, SAM_MISSILE } from './data.js';
-import { buildGround, GROUND, setSweep } from './models.js';
+import { buildGround, GROUND, setSweep, poseJet, burnJet } from './models.js';
 import { sfx } from './audio.js';
 
 const V = THREE.Vector3;
@@ -9,6 +9,8 @@ const Y = new V(0, 1, 0);
 const _q = new THREE.Quaternion(), _e = new THREE.Euler(), _v = new V(), _v2 = new V(), _v3 = new V();
 export const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 export const BULLET_SPEED = 1050;
+const PI = Math.PI, wrap = (a) => a - 2 * PI * Math.round(a / (2 * PI)), smooth = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
+const X = new V(1, 0, 0), Z = new V(0, 0, 1), _r = new V(), _u = new V(), _f = new V(), POSE = { p: 0, r: 0, y: 0, flap: 0, brake: 0, open: 0 };
 
 export class Aircraft {
   constructor(g, o) {
@@ -23,10 +25,10 @@ export class Aircraft {
     this.vel = this.fwd.clone().multiplyScalar(this.speed);
     this.throttle = 0.8; this.ab = false;
     this.hp = this.maxHp = Math.round(this.stats.hp * (o.hpMul || 1));
-    this.parts = { engine: 1, wingL: 1, wingR: 1, tail: 1 };
-    this.burn = 0;
+    // arcade flight: `path` is where the jet is going (heading and climb, no bank), the airframe rolls around it by `bank`
+    this.path = this.quat.clone(); this.bank = 0; this.rollV = 0; this.flip = false; this.lift = 0; this.sweep = 12; this.pose = { p: 0, r: 0, y: 0 };
     this.input = { pitch: 0, roll: 0, yaw: 0, throttle: 0.8, ab: false, brake: false, gun: false };
-    this.cp = 0; this.cr = 0; this.cy = 0; this.gload = 1; this.stalled = false;
+    this.cp = 0; this.cr = 0; this.cy = 0; this.gload = 1;
     this.radius = o.radius || 9;
     const gun = o.gun === undefined ? this.jet.gun : o.gun;
     this.gun = gun ? { def: gun, heat: 0, acc: 1, ammo: gun.ammo, over: false } : null;
@@ -52,99 +54,90 @@ export class Aircraft {
     this.right.set(1, 0, 0).applyQuaternion(this.quat);
   }
 
+  // Arcade flight. The stick moves the nose across the screen and the jet rolls until its lift points the same way:
+  // sideways = a full 90 degree bank, hard down = flips inverted and pulls, up and over = a loop. Letting go rolls upright.
+  flyArcade(dt, cf) {
+    const g = this.g, s = this.stats, F = this.path, auth = s.turn * cf, R = s.roll * 1.35;
+    let x = this.cr, y = this.cp, m = Math.hypot(x, y);
+    if (m > 1) { x /= m; y /= m; m = 1; }
+    _r.copy(X).applyQuaternion(F); _u.copy(Y).applyQuaternion(F); _f.set(0, 0, -1).applyQuaternion(F);
+    // holding the trigger slows the turn right down for fine aiming inside the gun circle
+    const fine = this.input.gun ? 0.42 : 1;
+    // the turn bites as the bank lines up with it
+    const bite = this.input.gun ? 1 : 0.42 + 0.58 * Math.max(0, Math.cos(this.bankErr || 0)); // aiming must not wait for the roll
+    let yr = x * auth * 1.2 * fine * bite, pr = y * auth * 1.15 * fine * bite, bx = x, by = y;
+    if (Math.abs(y) < 0.06 && _u.y > 0 && Math.abs(_f.y) < 0.1) pr -= _f.y * 0.9; // hands off within a few degrees of level: hold it level
+    // gun tracking: while firing, the nose is drawn onto the target's lead point, strongest inside the circle
+    this.tracking = false;
+    const tg = this.target;
+    if (this.input.gun && tg && tg.alive && tg.isAircraft) {
+      g.leadPoint(this, tg, _v2); _v2.sub(this.pos);
+      const d = _v2.length(), off = _v2.normalize().angleTo(_f);
+      if (d < 1700 && off < 0.5) {
+        const pull = off < g.aimCone ? 3.5 : 2.1, tx = clamp(_v2.dot(_r) * pull, -auth * 0.9, auth * 0.9), ty = clamp(_v2.dot(_u) * pull, -auth * 0.9, auth * 0.9);
+        yr += tx; pr += ty; bx += (tx / auth) * 0.6; by += (ty / auth) * 0.6;
+        this.tracking = true;
+      }
+    }
+    F.multiply(_q.setFromEuler(_e.set(pr * dt, -yr * dt, 0, 'XYZ')));
+    // keep the horizon level, except near the vertical and while pulling through the top of a loop
+    const rho = Math.atan2(-_r.y, _u.y), lv = _u.y < 0 && y > 0.25 ? 0 : 1 - smooth(0.8, 0.97, Math.abs(_f.y));
+    F.multiply(_q.setFromAxisAngle(Z, clamp(rho * 4, -2.8, 2.8) * lv * dt)).normalize();
+    // bank: lift direction = stick direction. A light push just noses over; past about three quarters the jet rolls inverted and pulls.
+    const bm = Math.min(1, Math.hypot(bx, by)), down = bm > 0.01 ? clamp(-by / bm, 0, 1) : 0, k = ((0.34 + 0.61 * down) * (1 - Math.pow(bm, 6)) + 0.02) * (this.flip ? 0.5 : 1);
+    const want = Math.atan2(bx, by + k); this.flip = Math.abs(want) > 1.9;
+    let err = wrap(want - this.bank), rv;
+    if (Math.abs(err) > 2.6) { const d = Math.sign(Math.abs(bx) > 0.12 ? bx : this.rollV || this.lastRoll || 1); if (Math.sign(err) !== d) err += 2 * PI * d; } // which way round a half roll goes
+    if (Math.abs(this.cy) > 0.15) { rv = this.cy * R; this.bankErr = 0; } // Q / E: free roll
+    else { rv = clamp(err * 6.5, -R, R); this.bankErr = err; }
+    const kick = rv - this.rollV; this.rollV += kick * Math.min(1, dt * 11);
+    if (Math.abs(this.rollV) > 0.5) this.lastRoll = Math.sign(this.rollV);
+    this.bank = wrap(this.bank + this.rollV * dt);
+    this.quat.copy(F).multiply(_q.setFromAxisAngle(Z, -this.bank));
+    // what the pilot's hands are doing, in the aircraft's own axes: drives the control surfaces and the nozzles
+    const sb = Math.sin(this.bank), cb = Math.cos(this.bank), P = this.pose;
+    P.p = clamp(bx * sb + by * cb, -1, 1); P.r = clamp(this.rollV / R + (kick / R) * 0.5, -1, 1); P.y = clamp((bx * cb - by * sb) * 0.7, -1, 1);
+    return Math.hypot(yr, pr);
+  }
+
   update(dt) {
     if (!this.alive) return this.updateDying(dt);
-    const g = this.g, s = this.stats, inp = this.input, fx = g.fx;
-    const k = Math.min(1, dt * (this.easy ? 6.5 : 7)); // easy mode: softer, steadier stick response
+    const g = this.g, s = this.stats, inp = this.input, fx = g.fx, arcade = this.arcade && !this.ai;
+    const k = Math.min(1, dt * 7);
     this.cp += (clamp(inp.pitch, -1, 1) - this.cp) * k;
     this.cr += (clamp(inp.roll, -1, 1) - this.cr) * k;
     this.cy += (clamp(inp.yaw, -1, 1) - this.cy) * k;
     this.throttle += clamp(inp.throttle - this.throttle, -dt * 1.2, dt * 1.2);
-    this.ab = inp.ab && this.parts.engine > 0.3;
+    this.ab = inp.ab;
     const v = this.speed;
-    const engF = 0.45 + 0.55 * this.parts.engine;
-    const wingF = 0.55 + 0.45 * Math.min(this.parts.wingL, this.parts.wingR);
-    const tailF = 0.5 + 0.5 * this.parts.tail;
-    let cf = v < s.corner ? Math.max(0.2, v / s.corner) : Math.pow(s.corner / v, 0.55);
-    if (this.easy) cf = Math.max(cf, 0.8); // easy mode keeps the jet agile at any speed
-    this.stalled = v < s.stall;
-    let pitchRate;
-    if (this.easy) {
-      // Direction steering: the stick points the nose (left/right = turn, up/down = climb/dive).
-      // Heading and pitch are driven in the horizon frame; the bank is flown automatically.
-      const auth = s.turn * cf * wingF * tailF * (this.stalled ? 0.35 : 1);
-      let tx = this.cr, ty = this.cp;
-      const m = Math.hypot(tx, ty);
-      if (m > 1) { tx /= m; ty /= m; }
-      // gunnery: holding the trigger slows the turn right down for fine aiming inside the gun circle
-      const fine = inp.gun ? 0.42 : 1;
-      let yr = (tx * auth * 1.2 + this.cy * 0.3 * cf) * fine, pr = ty * auth * 1.1 * fine;
-      const pa0 = Math.asin(clamp(this.fwd.y, -1, 1));
-      // over the top or very steep: steer in the aircraft's own frame so loops and flips work
-      const free = this.up.y < 0.25 || Math.abs(this.fwd.y) > 0.85;
-      // flight help: settle to level flight when the stick is released near the horizon
-      if (!free && Math.abs(ty) < 0.06 && Math.abs(pa0) < 0.22) pr = clamp(-pa0 * 1.2, -0.25, 0.25);
-      // gun tracking: while firing, the nose is drawn onto the target's lead point
-      this.tracking = false;
-      const tg = this.target;
-      if (inp.gun && tg && tg.alive && tg.isAircraft) {
-        g.leadPoint(this, tg, _v2);
-        _v2.sub(this.pos);
-        const d = _v2.length();
-        _v2.normalize();
-        const off = _v2.angleTo(this.fwd);
-        if (d < 1700 && off < 0.5) {
-          const kx = _v2.dot(this.right), ky = _v2.dot(this.up), cb = Math.cos(free ? 0 : Math.atan2(-this.right.y, this.up.y)), sb = Math.sin(free ? 0 : Math.atan2(-this.right.y, this.up.y));
-          const pull = off < g.aimCone ? 3.0 : 1.7; // light magnetism; strongest once the target is inside the circle
-          yr += clamp((kx * cb + ky * sb) * pull, -auth * 0.9, auth * 0.9);
-          pr += clamp((ky * cb - kx * sb) * pull, -auth * 0.9, auth * 0.9);
-          this.tracking = true;
-        }
-      }
-      if (free) {
-        this.quat.multiply(_q.setFromEuler(_e.set(pr * dt, -yr * dt, 0, 'XYZ')));
-      } else {
-        this.quat.premultiply(_q.setFromAxisAngle(Y, -yr * dt));
-        _v.set(-this.fwd.z, 0, this.fwd.x);
-        if (_v.lengthSq() > 1e-6) this.quat.premultiply(_q.setFromAxisAngle(_v.normalize(), pr * dt));
-        this.axes();
-        const bank = Math.atan2(-this.right.y, this.up.y);
-        const want = clamp(tx * 1.05, -1.05, 1.05) + (this.parts.wingR - this.parts.wingL) * 0.25;
-        const rr = clamp((want - bank) * 4.6, -s.roll, s.roll);
-        this.quat.multiply(_q.setFromAxisAngle(_v.set(0, 0, 1), -rr * dt));
-      }
-      pitchRate = Math.hypot(yr, pr);
-    } else {
-      pitchRate = this.cp * s.turn * cf * wingF * tailF * (this.stalled ? 0.35 : 1);
-      if (pitchRate < 0) pitchRate *= 0.5;
-      const rollRate = this.cr * s.roll * clamp(v / (s.corner * 0.7), 0.3, 1) * (0.6 + 0.4 * wingF) + (this.parts.wingL - this.parts.wingR) * 0.3;
-      const yawRate = this.cy * Math.min(0.35, s.turn * 0.6) * cf;
-      _q.setFromEuler(_e.set(pitchRate * dt, -yawRate * dt, -rollRate * dt, 'XYZ'));
-      this.quat.multiply(_q);
-    }
-    if (this.stalled) {
-      _v.set(0, -1, 0).cross(this.fwd).negate(); // fwd x down
-      if (_v.lengthSq() > 1e-4) this.quat.premultiply(_q.setFromAxisAngle(_v.normalize(), dt * (0.35 + 0.8 * (1 - v / s.stall))));
+    const cf = v < s.corner ? Math.max(0.2, v / s.corner) : Math.pow(s.corner / v, 0.55);
+    let turn;
+    if (arcade) turn = this.flyArcade(dt, Math.max(cf, 0.8)); // agile at any speed
+    else {
+      turn = this.cp * s.turn * cf;
+      if (turn < 0) turn *= 0.5;
+      const rollRate = this.cr * s.roll * clamp(v / (s.corner * 0.7), 0.3, 1), yawRate = this.cy * Math.min(0.35, s.turn * 0.6) * cf;
+      this.quat.multiply(_q.setFromEuler(_e.set(turn * dt, -yawRate * dt, -rollRate * dt, 'XYZ')));
+      this.path.copy(this.quat); this.bank = 0; this.pose.p = this.cp; this.pose.r = this.cr; this.pose.y = this.cy;
     }
     this.quat.normalize();
     this.axes();
 
-    let T = s.accel * engF * (this.ab ? (this.boostMode ? 1.4 : 1) : 0.1 + 0.6 * this.throttle);
-    if (this.easy && v < s.stall * 1.7) T = Math.max(T, s.accel * engF * 1.2); // flight help: the engine spools up before a stall
+    let T = s.accel * (this.ab ? (this.boostMode ? 1.4 : 1) : 0.1 + 0.6 * this.throttle);
+    if (v < s.stall * 1.7) T = Math.max(T, s.accel * 1.2); // the engine spools up by itself when the jet gets slow: no stalling
     T *= clamp((15000 - this.pos.y) / 4000, 0.15, 1);
     const drag = s.accel * (v / s.maxSpeed) * (v / s.maxSpeed) * (inp.brake ? 2.8 : 1);
-    const pn = pitchRate / s.turn;
-    const induced = s.accel * (this.easy ? 0.85 : 1.5) * pn * pn;
-    this.speed = clamp(v + (T - drag - induced - 9.81 * this.fwd.y * (this.easy ? 0.7 : 1)) * dt, this.easy ? s.stall * 1.15 : 25, s.maxSpeed * 1.25);
+    const pn = turn / s.turn;
+    const induced = s.accel * (arcade ? 0.85 : 1.5) * pn * pn;
+    this.speed = clamp(v + (T - drag - induced - 9.81 * this.fwd.y * (arcade ? 0.7 : 1)) * dt, s.stall * 1.15, s.maxSpeed * 1.25);
     this.vel.copy(this.fwd).multiplyScalar(this.speed);
-    if (this.stalled) this.vel.y -= (s.stall - v) * 1.2 + 8;
     this.pos.addScaledVector(this.vel, dt);
-    this.gload = (pitchRate * v) / 9.81 + (this.easy ? 1 : this.up.y);
+    this.gload = (turn * v) / 9.81 + (arcade ? 1 : this.up.y);
 
     // terrain
     const h = g.world.surfaceAt(this.pos.x, this.pos.z);
     if (this.pos.y < h + 3) {
-      if (this.isPlayer && g.cheats.god) { this.pos.y = h + 3; if (this.fwd.y < 0.05) this.quat.premultiply(_q.setFromAxisAngle(this.right, 0.25)); }
+      if (this.isPlayer && g.cheats.god) { this.pos.y = h + 3; if (this.fwd.y < 0.05) for (const q of arcade ? [this.path] : [this.quat]) q.premultiply(_q.setFromAxisAngle(_r.copy(X).applyQuaternion(q), 0.25)); }
       else { this.pos.y = h + 2; this.crashed = true; this.hp = 0; this.kill(this.lastHitBy, true); return; }
     }
 
@@ -163,19 +156,25 @@ export class Aircraft {
 
     // visuals
     this.mesh.position.copy(this.pos); this.mesh.quaternion.copy(this.quat);
-    if (this.mesh.userData.swing) { this.sweep = (this.sweep || 0) + (clamp((this.speed - 130) / 170, 0, 1) * 46 - (this.sweep || 0)) * Math.min(1, dt * 1.5); setSweep(this.mesh, this.sweep); }
-    const fl = this.mesh.userData.flames;
-    if (fl && fl.length) {
-      const len = this.ab ? 7.5 + Math.random() * 1.2 : 0.3 + this.throttle * 1.3;
-      const wd = this.ab ? 1 : 0.62;
-      for (const f of fl) f.scale.set(wd, wd, len);
+    const rig = this.mesh.rig;
+    if (rig.swing) { this.sweep += (clamp((this.speed - 130) / 170, 0, 1) * 46 - this.sweep) * Math.min(1, dt * 1.5); setSweep(this.mesh, this.sweep); }
+    burnJet(this.mesh, this.throttle, this.ab, Math.random());
+    if (rig.parts.length) {
+      const P = this.pose, pull = Math.abs(P.p), slow = clamp((s.corner * 0.85 - this.speed) / (s.corner * 0.45), 0, 1);
+      this.lift += (P.p * (inp.gun ? 0.3 : 1) - this.lift) * Math.min(1, dt * 5);
+      this.mesh.quaternion.multiply(_q.setFromAxisAngle(X, this.lift * 0.07)); // the nose leads the flight path in a hard turn
+      POSE.p = P.p; POSE.r = P.r; POSE.y = P.y; POSE.brake = inp.brake ? 1 : 0; POSE.open = this.ab ? 1 : 0.1;
+      POSE.flap = Math.max(slow, this.speed < s.corner * 1.25 ? pull * 0.45 : 0); // full flap when slow, manoeuvre flap in a turning fight
+      poseJet(this.mesh, POSE, dt);
     }
     this.fxT -= dt;
     if (this.fxT <= 0) {
       this.fxT = this.isPlayer ? 0.03 : 0.07;
       const hpF = this.hp / this.maxHp;
-      if (this.burn > 0) { _v.copy(this.pos).addScaledVector(this.fwd, -this.half); fx.flame(_v, 7); fx.trail(_v, 0.08, 0.08, 0.08, 7, 2.2, 0.7); }
-      else if (hpF < 0.5) { _v.copy(this.pos).addScaledVector(this.fwd, -this.half); fx.trail(_v, 0.16, 0.16, 0.17, 5, 1.8, hpF < 0.25 ? 0.7 : 0.4); }
+      if (hpF < 0.5) { // battle damage shows as smoke, then fire
+        _v.copy(this.pos).addScaledVector(this.fwd, -this.half); fx.trail(_v, 0.16, 0.16, 0.17, hpF < 0.25 ? 6.5 : 5, 1.9, hpF < 0.25 ? 0.7 : 0.4);
+        if (hpF < 0.25) fx.flame(_v, 5);
+      }
       if (this.trailColor && (this.isPlayer || Math.abs(this.gload) > 5)) {
         const a = clamp((Math.abs(this.gload) - 2.5) / 6, 0.08, 0.6);
         const c = this.trailColor;
@@ -185,7 +184,6 @@ export class Aircraft {
         }
       }
     }
-    if (this.burn > 0) { this.burn -= dt; this.hp -= this.maxHp * 0.025 * dt; if (this.hp <= 0) this.kill(this.lastHitBy); }
   }
 
   updateDying(dt) {
@@ -211,22 +209,13 @@ export class Aircraft {
     this.g.scene.remove(this.mesh);
   }
 
-  damage(d, src, hitPos) {
+  damage(d, src) {
     if (!this.alive) return;
     if (this.isPlayer) { if (this.g.cheats.god) return; d *= this.g.dmgMul; }
     else if (this.kind !== 'fighter' && !(src && src.isPlayer)) d *= 0.3; // heavies shrug off AI fire so the player decides the outcome
     this.hp -= d;
     if (src) this.lastHitBy = src;
     this.jinkT = 1.6;
-    let part;
-    if (hitPos) {
-      _v3.copy(hitPos).sub(this.pos).applyQuaternion(_q.copy(this.quat).invert());
-      part = _v3.x > 2 ? 'wingR' : _v3.x < -2 ? 'wingL' : _v3.z > 1.5 ? (Math.random() < 0.5 ? 'engine' : 'tail') : null;
-    } else part = ['engine', 'wingL', 'wingR', 'tail'][(Math.random() * 4) | 0];
-    if (part) {
-      this.parts[part] = Math.max(0, this.parts[part] - d / (this.maxHp * 0.55));
-      if (part === 'engine' && this.parts.engine < 0.45 && Math.random() < 0.3) this.burn = 6;
-    }
     if (this.isPlayer) this.g.onPlayerHit(d);
     else if (this.ai && this.kind === 'fighter' && src && src.isAircraft && src.team !== this.team && src.alive && Math.random() < 0.35) { this.ai.target = src; this.ai.think = 4; }
     if (this.hp <= 0) this.kill(src);
@@ -249,13 +238,13 @@ export class Aircraft {
     gn.acc -= n;
     // aim assist: converge on the lead point when it is close to the boresight
     let dir = this.fwd;
-    if (this.isPlayer && g.assist && this.target && this.target.alive) {
+    if (this.isPlayer && this.target && this.target.alive) {
       g.leadPoint(this, this.target, _v2);
       _v2.sub(this.pos);
       const dist = _v2.length();
       _v2.normalize();
       g.inCircle = dist < 1700 && _v2.angleTo(this.fwd) < g.aimCone;
-      if (g.inCircle) dir = _v3.copy(this.fwd).lerp(_v2, this.easy ? 1 : 0.75).normalize();
+      if (g.inCircle) dir = _v3.copy(_v2);
     }
     const unlimited = true; // guns never run dry; heat is the limit (Gun upgrades give longer bursts)
     while (n-- > 0 && gn.ammo > 0) {
@@ -263,12 +252,12 @@ export class Aircraft {
       const sp = d.spread;
       const vx = dir.x + (Math.random() - 0.5) * 2 * sp, vy = dir.y + (Math.random() - 0.5) * 2 * sp, vz = dir.z + (Math.random() - 0.5) * 2 * sp;
       const bs = BULLET_SPEED + this.speed;
-      g.bullets.add(_v.x, _v.y, _v.z, vx * bs, vy * bs, vz * bs, 1.5, d.dmg * this.stats.gunDmg * (this.isPlayer && this.easy ? 0.5 : 0.3), this.team, this);
+      g.bullets.add(_v.x, _v.y, _v.z, vx * bs, vy * bs, vz * bs, 1.5, d.dmg * this.stats.gunDmg * (this.isPlayer ? 0.5 : 0.3), this.team, this);
       if (!unlimited) gn.ammo--;
       gn.heat += d.heat * this.stats.gunHeat * 0.5;
     }
     if (gn.heat >= 1) { gn.heat = 1; gn.over = true; }
-    if (this.isPlayer) { sfx.gun(); g.shake = Math.max(g.shake, this.easy ? 0.06 : 0.25); }
+    if (this.isPlayer) { sfx.gun(); g.shake = Math.max(g.shake, 0.06); }
     else if (g.distToPlayer(this.pos) < 900) sfx.gun();
     g.fx.glow(_v, 9, 1, 0.8, 0.4);
   }
@@ -299,12 +288,12 @@ export class Aircraft {
       if ((sl.def.kind === 'agm') === !t.isAircraft) {
         _v.subVectors(t.pos, this.pos);
         const dist = _v.length();
-        if (dist < sl.def.range * this.stats.lockRange && this.fwd.angleTo(_v) < sl.def.cone * (this.isPlayer && this.easy ? 1.5 : 1) && this.g.world.los(this.pos, t.pos)) {
+        if (dist < sl.def.range * this.stats.lockRange && this.fwd.angleTo(_v) < sl.def.cone * (this.isPlayer ? 1.5 : 1) && this.g.world.los(this.pos, t.pos)) {
           ok = true; stealth = (t.stats && t.stats.stealth) || 1;
         }
       }
     }
-    if (ok) this.lockT = Math.min(1, this.lockT + dt / (sl.def.lockTime * this.stats.lockTime * stealth * (this.isPlayer && this.easy ? 0.55 : 1)));
+    if (ok) this.lockT = Math.min(1, this.lockT + dt / (sl.def.lockTime * this.stats.lockTime * stealth * (this.isPlayer ? 0.55 : 1)));
     else this.lockT = Math.max(0, this.lockT - dt * 1.5);
     this.locked = ok && this.lockT >= 1;
   }

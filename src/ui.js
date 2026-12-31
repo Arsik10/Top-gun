@@ -231,8 +231,8 @@ export class UI {
     const ch = (k, label, sub, opts) => `<div class="set"><div><b>${label}</b><span>${sub}</span></div><div class="chips">${opts.map(([v, n]) => `<button class="chip ${String(s[k]) === String(v) ? 'sel' : ''}" data-act="setv:${k}:${v}">${n}</button>`).join('')}</div></div>`;
     return `${this.topbar('SETTINGS')}<div class="panel brief scroll">
       ${ch('difficulty', 'Campaign difficulty', 'Enemy pilot skill and damage you take in campaign missions.', [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']])}
-      ${ch('speed', 'Speed control', 'Boost & brake: the jet cruises by itself, BOOST burns a recharging afterburner bar, BRAKE slows down. Throttle: you set engine power yourself with the slider (Shift/Ctrl on PC).', [['boost', 'Boost & brake'], ['throttle', 'Manual throttle']])}
-      ${ch('controls', 'Flight controls', 'Easy: the stick points the nose — left/right turns, the jet banks itself, the camera stays level, the nose tracks your target while you fire, loops allowed. Assisted: you roll and pull, with auto-level. Manual: full simulator control.', [['easy', 'Easy'], ['assist', 'Assisted'], ['manual', 'Manual']])}
+      ${ch('speed', 'Speed control', 'Afterburner & brake: the jet cruises by itself, AFTERBURNER burns a recharging fuel bar, BRAKE slows down. Manual throttle: you set engine power yourself with the slider (Shift/Ctrl on PC).', [['boost', 'Afterburner & brake'], ['throttle', 'Manual throttle']])}
+      <div class="set"><div><b>Flying</b><span>Move the stick and the jet banks fully into the turn; push it hard down and it flips inverted and pulls. Hold it back for a loop, let go and it rolls upright. Swipe the right side of the screen to look around.</span></div></div>
       ${tg('invertY', 'Invert pitch', 'Default: stick/S key back = nose up.')}
       ${tg('mouse', 'Mouse steering', 'PC: steer with the mouse position instead of keys.')}
       ${ch('sens', 'Stick sensitivity', 'Touch stick and mouse response.', [[0.7, 'Low'], [1, 'Normal'], [1.3, 'High']])}
@@ -242,7 +242,7 @@ export class UI {
       <div class="set fx"><div><b>Effects</b><span>The Graphics level picks a set. Switch any of them yourself; ground and paint effects apply from the next mission. Fewer effects run cooler.</span></div>
         <div class="fxs">${EFFECTS.map((e) => `<button class="chip ${resolveFx(s)[e.id] ? 'sel' : ''}" data-act="fx:${e.id}" title="${e.desc}">${e.name}</button>`).join('')}${s.fx && Object.keys(s.fx).length ? '<button class="chip" data-act="fx:reset">↺ Reset</button>' : ''}</div></div>
       ${tg('sound', 'Sound', 'Engine, weapons and warnings.')}
-      <div class="set"><div><b>Controls (PC)</b><span>W/S pitch · A/D turn (roll in Assisted/Manual) · Q/E rudder · Shift/Ctrl throttle (hold Shift at 100% = afterburner) · Space gun · F fire weapon · R switch weapon · T target · G flares · B airbrake · C camera · Esc pause</span></div></div>
+      <div class="set"><div><b>Controls (PC)</b><span>W/S climb and dive (S = nose up) · A/D bank and turn · Q/E barrel roll · Shift afterburner, Ctrl throttle down (manual throttle) · Space gun · F fire weapon · R switch weapon · T target · G flares · B brake · hold V or middle mouse and move the mouse to look around · C camera · Esc pause</span></div></div>
       <div class="set"><div><b>Reset progress</b><span>Erase all progress and purchases.</span></div><button class="btn sm red" data-act="reset">RESET</button></div>
     </div>`;
   }
@@ -254,7 +254,7 @@ export class UI {
       <button class="btn big pri" data-act="resume">RESUME</button>
       <button class="btn big" data-act="restart">RESTART MISSION</button>
       <button class="btn big" data-act="quit">RETURN TO BASE</button>
-      <p class="hint">W/S pitch · A/D turn · Q/E rudder · Shift/Ctrl throttle · Space gun · F weapon · R switch · T target · G flares · B brake · C camera</p></div>`;
+      <p class="hint">W/S climb/dive · A/D bank · Q/E barrel roll · Shift afterburner · B brake · Space gun · F weapon · R switch · T target · G flares · V look around · C camera</p></div>`;
   }
   showResult(r) {
     const m = r.mission;

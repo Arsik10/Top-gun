@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { save } from './save.js';
 import { JET_BY_ID, JETS } from './data.js';
-import { buildJet, buildBig } from './models.js';
+import { buildJet, buildBig, poseJet, burnJet, pairPose, setSweep } from './models.js';
 import { Game } from './game.js';
 import { HUD } from './hud.js';
 import { Input } from './input.js';
@@ -15,6 +15,9 @@ import { gfx, setGfx, filmExposure } from './gfx.js';
 import { Post } from './post.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CAMPAIGN, buildMode, buildSpecial } from './missions.js';
+
+// control check shown in the hangar: one axis at a time, like a pilot before take-off
+const CHECK = [['p', 1], ['p', -1], ['r', 1], ['r', -1], ['y', 1], ['y', -1], ['flap', 1], ['brake', 1], ['open', 1], ['open', 1]], CHECK_T = 1.15, CHECK_REST = 4;
 
 class Hangar {
   constructor(renderer) {
@@ -66,20 +69,30 @@ class Hangar {
     const key = jet.id + JSON.stringify(look);
     if (key === this.key) return;
     this.key = key;
-    if (this.mirror) { this.pivot.remove(this.mirror); this.mirror = null; }
+    if (this.mirror) { this.pivot.remove(this.mirror); this.mirror = this.sync = null; }
     if (this.mesh) { this.pivot.remove(this.mesh); if (!this.mesh.userData.real) this.mesh.traverse((o) => o.geometry && o.geometry.dispose()); }
     this.mesh = buildJet(jet, look);
     this.mesh.position.y = 2.6 + jet.shape.R;
     this.shadow.scale.set(jet.shape.wing.span * 2.6, 1, jet.shape.L * 1.25);
-    for (const f of this.mesh.userData.flames) f.scale.set(0.6, 0.6, 0.7);
+    this.t = this.cur && this.jetId === jet.id ? this.t : -1.2; this.jetId = jet.id; // changing paint does not restart the check
+    setSweep(this.mesh, 12); this.flex(0.001);
     this.pivot.add(this.mesh);
     if (gfx.q >= 1) { // floor reflection: a mirrored copy under the semi-glossy floor
       this.mirror = this.mesh.clone(true); this.mirror.scale.y = -1; this.mirror.position.y = -this.mesh.position.y;
       this.mirror.traverse((o) => { o.castShadow = o.receiveShadow = false; }); this.pivot.add(this.mirror);
+      this.sync = pairPose(this.mesh, this.mirror);
     }
     this.L = jet.shape.L;
   }
+  flex(dt) {
+    const c = { p: 0, r: 0, y: 0, flap: 0, brake: 0, open: 0.1 }, n = CHECK.length * CHECK_T;
+    this.t += dt; if (this.t > n + CHECK_REST) this.t = 0;
+    const st = this.t >= 0 && CHECK[Math.floor(this.t / CHECK_T)]; if (st) c[st[0]] = st[1];
+    poseJet(this.mesh, c, dt * 0.45); burnJet(this.mesh, 0.15 + 0.85 * Math.max(0, this.mesh.rig.open - 0.15), false);
+    if (this.sync) this.sync();
+  }
   update(dt) {
+    if (this.mesh) this.flex(dt);
     if (!this.drag) this.rot += dt * 0.22;
     this.pivot.rotation.y = this.rot;
     this.shift += (this.shiftT - this.shift) * Math.min(1, dt * 5);
@@ -266,7 +279,7 @@ class App {
 
 window.addEventListener('DOMContentLoaded', async () => {
   try { await loadModels((id) => (JET_BY_ID[id] ? JET_BY_ID[id].shape.L : 0)); } catch (e) { /* procedural models only */ }
-  try { window.app = new App(); window.__dbg = { gfx, JET_BY_ID, buildBig, AIPilot, CAMPAIGN, buildMode, buildSpecial, save, canyonCenter }; }
+  try { window.app = new App(); window.__dbg = { gfx, poseJet, burnJet, JET_BY_ID, buildBig, AIPilot, CAMPAIGN, buildMode, buildSpecial, save, canyonCenter }; }
   catch (e) {
     document.body.insertAdjacentHTML('beforeend', `<div style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font:16px sans-serif;padding:24px;text-align:center;background:#0a1017">This device could not start the 3D renderer (WebGL).<br>${String(e && e.message || e)}</div>`);
     throw e;

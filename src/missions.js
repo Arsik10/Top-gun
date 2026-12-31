@@ -275,7 +275,6 @@ function survival(o) {
           const k = g.wave, p = g.player;
           if (k > 1) {
             p.hp = Math.min(p.maxHp, p.hp + p.maxHp * 0.35);
-            for (const part in p.parts) p.parts[part] = Math.min(1, p.parts[part] + 0.5);
             for (const s of p.slots) s.count = s.max;
             p.flares = p.maxFlares; p.gun.ammo = p.gun.def.ammo;
             g.radio(`Wave ${k - 1} cleared. Rearmed and patched up.`);

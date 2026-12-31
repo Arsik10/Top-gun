@@ -120,44 +120,88 @@ const CELL = { ins: [0, 0.5, 0.5, 1], emb: [0.5, 0.5, 1, 1], num: [0, 0, 1, 0.5]
 const foilY = (r, s) => { const x = Math.min(1, Math.max(0.001, (s - r[1]) / (r[2] - r[1]))); return 5 * (0.2969 * Math.sqrt(x) - 0.126 * x - 0.3516 * x * x + 0.2843 * x * x * x - 0.1036 * x * x * x * x) * r[r.length - 1]; };
 function markGeometry(F, emblem) {
   return once('m' + F.a.L + F.a.wing[0][1] + (emblem ? 'e' : ''), () => {
-    const out = { body: [[], [], []], wingR: [[], [], []], wingL: [[], [], []] }, h2 = F.a.L / 2;
+    const out = { body: [[], [], []], wingR: [[], [], []], wingL: [[], [], []], finR: [[], [], []], finL: [[], [], []] }, h2 = F.a.L / 2;
     const quad = (dst, cell, n, f, nx, ny) => { const [P, U, I] = out[dst], b = P.length / 3, c = CELL[cell], e0 = f(-0.5, 0), e1 = f(0.5, 0), e2 = f(0, -0.5), e3 = f(0, 0.5), d = [0, 1, 2].map((k) => e1[k] - e0[k]), w = [0, 1, 2].map((k) => e3[k] - e2[k]), out_ = (d[1] * w[2] - d[2] * w[1]) * nx + (d[2] * w[0] - d[0] * w[2]) * ny > 0; /* face outward: markings never show through a thin wing */ for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) { const p = f(i / n - 0.5, j / n - 0.5); P.push(p[0], p[1], p[2] - h2); U.push(c[0] + (c[2] - c[0]) * (i / n), c[1] + (c[3] - c[1]) * (j / n)); } for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { const a = b + i * (n + 1) + j; if (out_) I.push(a, a + n + 1, a + 1, a + 1, a + n + 1, a + n + 2); else I.push(a, a + 1, a + n + 1, a + 1, a + n + 2, a + n + 1); } };
     const st = (F.a.swing || {}).st || F.a.wing, x1 = st[st.length - 1][0], big = F.a.big ? 2 : 1, xc = x1 * (F.a.swing ? 0.66 : 0.62), rc = wingAt(st, xc), ch = rc[2] - rc[1], sz = Math.min(1.5 * big, ch * 0.44, x1 * 0.2), sc = rc[1] + ch * 0.45;
     for (const [sg, up, cell] of [[1, 1, 'num'], [-1, 1, 'ins'], [1, -1, 'ins'], [-1, -1, 'num']]) quad(sg > 0 ? 'wingR' : 'wingL', cell, 6, (u, v) => { const w = cell === 'num' ? sz * 1.5 : sz, x = sg * xc + u * w * (up > 0 ? 1 : -1), s = sc - v * (cell === 'num' ? sz * 0.75 : sz), r = wingAt(st, Math.abs(x)); return [x, r[3] + up * (foilY(r, s) + 0.012), s]; }, 0, up);
-    for (const f of (F.a.fins || []).slice(0, 1)) for (const sg of [1, -1]) for (const [cell, hf, k] of emblem ? [['num', 0.3, 0.2], ['emb', 0.6, 0.27]] : [['num', 0.42, 0.24]]) { const H = f.st[f.st.length - 1][0], c = (f.cant * Math.PI) / 180, a = Math.min(H * k * (big > 1 ? 0.8 : 1), 1.6), r0 = wingAt(f.st, H * hf), mid = (r0[1] + r0[2]) / 2 - (r0[2] - r0[1]) * 0.04;
-      quad('body', cell, 4, (u, v) => { const w = cell === 'num' ? a * 2 : a, h = H * hf + v * a, s = mid - sg * u * w, r = wingAt(f.st, h), t = foilY(r, s) + 0.014; return [sg * (f.x + Math.sin(c) * h + Math.cos(c) * t), f.y + Math.cos(c) * h - Math.sin(c) * t, s]; }, sg * Math.cos(c), -Math.sin(c)); }
+    for (const f of (F.a.fins || []).slice(0, 1)) for (const sg of [1, -1]) for (const [cell, hf, k] of emblem ? [['num', 0.3, 0.2], ['emb', 0.6, 0.27]] : [['num', 0.42, 0.24]]) { const H = f.st[f.st.length - 1][0], c = (f.cant * Math.PI) / 180, a = Math.min(H * k * (big > 1 ? 0.8 : 1), 1.6), r0 = wingAt(f.st, H * hf), half = cell === 'num' ? a : a / 2, mid = Math.min((r0[1] + r0[2]) / 2 - (r0[2] - r0[1]) * 0.04, r0[1] + (r0[2] - r0[1]) * 0.7 - half); // clear of the rudder
+      quad(f.x ? (sg > 0 ? 'finR' : 'finL') : 'body', cell, 4, (u, v) => { const w = cell === 'num' ? a * 2 : a, h = H * hf + v * a, s = mid - sg * u * w, r = wingAt(f.st, h), t = foilY(r, s) + 0.014; return [sg * (f.x + Math.sin(c) * h + Math.cos(c) * t), f.y + Math.cos(c) * h - Math.sin(c) * t, s]; }, sg * Math.cos(c), -Math.sin(c)); }
     if (!F.a.big) { const s0 = F.a.canopy[0][0] * 1.05 + 0.5; for (const sg of [1, -1]) quad('body', 'num', 4, (u, v) => { const s = s0 - sg * u * 0.72, q = F.bf(s), p = ringPoint(q, 1.62 - (v * 0.36) / Math.max(0.3, q[3])); return [sg * (p[0] + 0.012), p[1], s]; }, sg, 0); }
     const mk = ([P, U, I]) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I); g.computeVertexNormals(); return g; };
-    return { body: mk(out.body), wingR: mk(out.wingR), wingL: mk(out.wingL) };
+    return Object.fromEntries(Object.entries(out).filter(([, v]) => v[0].length).map(([k, v]) => [k, mk(v)]));
   });
 }
 
 export function paintColors(paintId) { return (PAINTS.find((p) => p.id === paintId) || PAINTS[0]).c; }
 
+// ---- moving parts
+const RAD = Math.PI / 180, UP = new THREE.Vector3(0, 1, 0), _qa = new THREE.Quaternion();
+const glowLive = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.9, 0.62, 0.2), side: THREE.DoubleSide, fog: false }); // the close-up jet's engine glow follows its throttle
+
 // sweeps variable-geometry wings; deg is the extra sweep behind fully forward
-export function setSweep(mesh, deg) { const w = mesh.userData.swing; if (w) { const a = (deg * Math.PI) / 180; w[0].rotation.y = -a; w[1].rotation.y = a; } }
+export function setSweep(mesh, deg) { const w = mesh.rig && mesh.rig.swing; if (w) { const a = deg * RAD; w[0].rotation.y = -a; w[1].rotation.y = a; mesh.rig.sweep = deg; } }
+
+// Drives every control surface from what the pilot is asking for.
+// c: p = pull (+ nose up), r = roll (+ right), y = yaw (+ right), flap 0..1, brake 0..1, open 0..1 (nozzle), all in body axes
+export function poseJet(mesh, c, dt) {
+  const R = mesh.rig; if (!R || !R.parts.length) return;
+  const k = Math.min(1, dt * 12), { p, r, y } = c, fl = c.flap * (1 - Math.min(1, (R.sweep || 0) / 30)), br = c.brake;
+  for (const q of R.parts) {
+    const s = q.side; let d = 0, e = 0; // degrees: d + = trailing edge down (or right for fins), e = nozzle swing to the right
+    switch (q.job) {
+      case 'flap': d = 27 * fl + 24 * br - s * r * 5; break;
+      case 'flaperon': d = 20 * fl + 15 * br - s * r * 20; break;
+      case 'ail': d = 5 * fl - s * r * 24 - 19 * br; break;
+      case 'elevin': d = -p * 16 - s * r * 11 + 20 * br; break;
+      case 'elevout': d = -p * 18 - s * r * 20 - 20 * br; break;
+      case 'stab': d = -p * 21 - s * r * 10; break;
+      case 'can': d = p * 22 - s * r * 6 - 10 * br; break;
+      case 'rud': d = y * 22 + r * 5 + s * br * 26; break;
+      case 'fin': d = y * 12 + r * 4 + s * br * 12 - (q.vtail ? s * p * 15 : 0); break;
+      case 'noz': if (q.tvc) { d = -p * (q.tvc === 'pitch' ? 20 : 16) - s * r * 8; if (q.tvc === '3d') e = y * 12 + r * 3; } break;
+    }
+    q.d += (d - q.d) * k; q.e += (e - q.e) * k;
+    q.o.quaternion.setFromAxisAngle(q.axis, q.d * RAD); if (q.e) q.o.quaternion.premultiply(_qa.setFromAxisAngle(UP, q.e * RAD));
+  }
+  R.open += (c.open - R.open) * Math.min(1, dt * 3.5);
+  for (const q of R.parts) for (const m of q.morph) m.morphTargetInfluences[0] = R.open;
+}
+// plume and engine glow; heat 0..1 is throttle, ab = afterburner lit
+export function burnJet(mesh, heat, ab, flick = 0) {
+  const R = mesh.rig, o = R.parts.length ? R.open : 0.6;
+  for (const f of R.flames) f.scale.set(...(f.flat ? (ab ? [1, 1.05 + 0.6 * o] : [0.7, 0.7]) : ab ? [0.92 + 0.36 * o, 0.92 + 0.36 * o] : [0.62, 0.62]), ab ? 7.5 + flick * 1.2 : 0.3 + heat * 1.3);
+  if (R.parts.length) { const g = ab ? 3.4 : 0.35 + heat * 1.1; glowLive.color.setRGB(g, g * 0.36, g * 0.11); }
+}
+// keeps a cloned jet (the hangar floor reflection) in the same pose
+export function pairPose(a, b) {
+  const A = [], B = []; a.traverse((o) => A.push(o)); b.traverse((o) => B.push(o));
+  const L = a.rig.parts.map((q) => [q.o, B[A.indexOf(q.o)], q.morph.map((m) => [m, B[A.indexOf(m)]])]), S = (a.rig.swing || []).map((o) => [o, B[A.indexOf(o)]]), Fl = a.rig.flames.map((o) => [o, B[A.indexOf(o)]]);
+  return () => { for (const [x, z, ms] of L) { z.quaternion.copy(x.quaternion); for (const [m, n] of ms) n.morphTargetInfluences[0] = m.morphTargetInfluences[0]; } for (const [x, z] of S) z.quaternion.copy(x.quaternion); for (const [x, z] of Fl) z.scale.copy(x.scale); };
+}
 
 export function buildJet(jet, look = {}) {
-  const colors = look.colors || paintColors(look.paint), id = jet.id, s = jet.shape, hi = !!look.hi, group = new THREE.Group(), flames = [];
-  const pat = look.pat || PAT[look.paint] || 'lowvis', add = (g, m, parent = group) => { const o = new THREE.Mesh(g, m); parent.add(o); return o; };
-  const real = instanceModel(id, colors), F = airframe(id, hi), G = F.geo, h2 = F.a.L / 2;
+  const colors = look.colors || paintColors(look.paint), id = jet.id, s = jet.shape, hi = !!look.hi, group = new THREE.Group();
+  const pat = look.pat || PAT[look.paint] || 'lowvis', real = instanceModel(id, colors), F = airframe(id, hi), G = F.geo, h2 = F.a.L / 2;
+  const rig = (group.rig = { flames: [], parts: [], swing: null, sweep: 0, open: 0.4 }); // live references stay out of userData, which three copies as JSON when cloning
+  // a mount is a pivot placed at a hinge; geometry is modelled in aircraft coordinates, so meshes on it are shifted back
+  const mounts = { '': { o: group, at: [0, 0, 0] } };
+  const mount = (name, at, parent = '') => { const P = mounts[parent], o = new THREE.Group(); o.position.set(at[0] - P.at[0], at[1] - P.at[1], at[2] - P.at[2]); P.o.add(o); return (mounts[name] = { o, at }).o; };
+  const put = (g, m, on = '') => { const M = mounts[on], o = new THREE.Mesh(g, m); o.position.set(-M.at[0], -M.at[1], -M.at[2]); M.o.add(o); return o; };
   if (real) { group.add(real.object); group.userData.real = true; }
   else {
-    const skin = skinMaterial(id, colors, pat, hi);
-    add(G.skin, skin);
-    for (const k of ['metal', 'dark', 'store', 'cock', 'glassb']) if (G[k]) add(G[k], partMat(k));
-    if (G.glow) add(G.glow, glowMat);
-    if (G.glass) { const o = add(G.glass, partMat(hi && !F.a.big ? (F.a.gold ? 'glassGold' : 'glass') : 'glassFar')); if (hi && !F.a.big) o.renderOrder = 1; }
+    const skin = skinMaterial(id, colors, pat, hi), matOf = (k) => (k === 'skin' ? skin : k === 'glow' ? (hi ? glowLive : glowMat) : partMat(k));
+    for (const k of ['skin', 'metal', 'dark', 'store', 'cock', 'glassb', 'glow']) if (G[k]) put(G[k], matOf(k));
+    if (G.glass) { const o = put(G.glass, partMat(hi && !F.a.big ? (F.a.gold ? 'glassGold' : 'glass') : 'glassFar')); if (hi && !F.a.big) o.renderOrder = 1; }
+    if (F.swing) { const { px, ps } = F.a.swing; rig.swing = [['swR', 1], ['swL', -1]].map(([n, sg], i) => { const o = mount(n, [sg * px, 0, ps - h2]); put(F.swing[i], skin, n); return o; }); }
+    for (const p of F.parts) { const o = mount(p.name, p.at, p.parent || ''), ms = p.geo.map(([k, g]) => put(g, matOf(k), p.name)); rig.parts.push({ o, axis: new THREE.Vector3(...p.axis), job: p.job, side: p.side, tvc: p.tvc, vtail: p.vtail, d: 0, e: 0, morph: ms.filter((m) => m.morphTargetInfluences) }); }
     const enemy = !!look.enemy, num = look.num || String(10 + ((id.charCodeAt(0) * 7 + id.length * 13) % 89)), em = look.emblem && look.emblem !== 'none' ? look.emblem : null;
-    const M = markGeometry(F, em), mm = markMaterial(num, lum(colors[0]) < 0.36, enemy, em, hi), wings = [];
-    if (F.swing) { const { px, ps } = F.a.swing; group.userData.swing = F.swing.map((g, i) => { const sg = i ? -1 : 1, p = new THREE.Group(); p.position.set(sg * px, 0, ps - h2); for (const o of [add(g, skin, p), add(i ? M.wingL : M.wingR, mm, p)]) o.position.set(-sg * px, 0, -(ps - h2)); group.add(p); wings.push(p); return p; }); setSweep(group, 12); }
-    else { add(M.wingR, mm); add(M.wingL, mm); }
-    add(M.body, mm);
-    if (hi) for (const [x, y, z, red] of F.lights) { const o = add(once('lamp' + red, () => { const g = new THREE.SphereGeometry(0.055, 8, 6), n = g.attributes.position.count, c = new Float32Array(n * 3); for (let i = 0; i < n; i++) c.set(red ? [3, 0.15, 0.1] : [0.1, 2.6, 0.7], i * 3); g.setAttribute('color', new THREE.BufferAttribute(c, 3)); return g; }), lampMat, wings.length ? wings[red] : group); o.position.set(x - (wings.length ? wings[red].position.x : 0), y, z - h2 - (wings.length ? wings[red].position.z : 0)); }
+    const M = markGeometry(F, em), mm = markMaterial(num, lum(colors[0]) < 0.36, enemy, em, hi);
+    for (const [k, g] of Object.entries(M)) put(g, mm, k === 'wingR' && mounts.swR ? 'swR' : k === 'wingL' && mounts.swL ? 'swL' : mounts[k] ? k : '');
+    if (hi) for (const [x, y, z, red] of F.lights) { const g = once('lamp' + red, () => { const q = new THREE.SphereGeometry(0.055, 8, 6), n = q.attributes.position.count, c = new Float32Array(n * 3); for (let i = 0; i < n; i++) c.set(red ? [3, 0.15, 0.1] : [0.1, 2.6, 0.7], i * 3); q.setAttribute('color', new THREE.BufferAttribute(c, 3)); return q; }), o = put(g, lampMat, mounts.swR ? (red ? 'swL' : 'swR') : ''); o.position.x += x; o.position.y += y; o.position.z += z - h2; }
   }
-  for (const e of F.exits) { const f = add(flameGeo(e.rx * (e.fan ? 0.7 : 1), e.ry * (e.fan ? 0.7 : 1)), flameMat); f.position.set(e.x, e.y, e.z); f.scale.z = 0.01; flames.push(f); }
-  if (gfx.shadow) group.traverse((o) => { if (o.isMesh && !flames.includes(o) && !o.material.transparent) { o.castShadow = true; o.receiveShadow = true; } });
-  group.userData.flames = flames; group.userData.length = s.L;
+  for (const e of F.exits) { const on = mounts[e.tag] ? e.tag : '', f = put(flameGeo(e.rx * (e.fan ? 0.7 : 1), e.ry * (e.fan ? 0.7 : 1)), flameMat, on); f.position.x += e.x; f.position.y += e.y; f.position.z += e.z; f.scale.z = 0.01; f.flat = e.rx > e.ry * 1.5; rig.flames.push(f); }
+  if (gfx.shadow) group.traverse((o) => { if (o.isMesh && !rig.flames.includes(o) && !o.material.transparent) { o.castShadow = true; o.receiveShadow = true; } });
+  group.userData.length = s.L; setSweep(group, 12);
   return group;
 }
 

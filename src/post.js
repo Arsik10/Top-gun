@@ -120,7 +120,7 @@ export class Post {
     }
     const p = fly ? game.player : null;
     if (p && gfx.haze && p.alive && !p.removed && p.mesh.visible) {
-      const fl = p.mesh.userData.flames || []; D.HAZE = '';
+      const fl = p.mesh.rig.flames; D.HAZE = '';
       for (let i = 0; i < 2; i++) { const e = U.uEx.value[i]; e.set(0, 0, 0, 0); if (!fl[i]) continue; fl[i].getWorldPosition(_v).addScaledVector(p.fwd, -2.5); const d = _v.distanceTo(cam.position); _v.project(cam); if (_v.z < 1) e.set(_v.x * 0.5 + 0.5, _v.y * 0.5 + 0.5, (1.7 + (p.ab ? 1.1 : 0)) / d / Math.tan((cam.fov * Math.PI) / 360), 0.35 + p.throttle * 0.3 + (p.ab ? 0.5 : 0)); }
     }
     if (p) U.uJetP.value.set(p.pos.x, p.pos.y, p.pos.z, p.half * 1.5);

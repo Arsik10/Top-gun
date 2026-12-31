@@ -2,7 +2,7 @@
 // petalled nozzles, glazed cockpits and stores. Shapes are cached per aircraft and level of detail.
 import * as THREE from 'three';
 import { mergeGeometries, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { AF } from './airframes.js';
+import { AF, MOVES, wingLayout, rudderLayout } from './airframes.js';
 
 // atlas layout (fractions of texture height): wings from above, body unwrapped, tunnels unwrapped, fins + tail
 export const REG = { wing: [0, 0.4], body: [0.4, 0.66], nac: [0.66, 0.78], fin: [0.78, 1] };
@@ -27,12 +27,13 @@ export function wingAt(st, x) { let i = 0; while (i < st.length - 2 && x > st[i 
 const foil = (x) => 5 * (0.2969 * Math.sqrt(x) - 0.126 * x - 0.3516 * x * x + 0.2843 * x * x * x - 0.1036 * x * x * x * x); // half thickness, peaks at 0.5
 
 class Builder {
-  constructor(L) { this.L = L; this.g = {}; }
-  // adds a mesh part; closed shapes are flipped automatically if they come out inside-out
-  add(group, P, I, U, C) {
+  constructor(L) { this.L = L; this.g = {}; this.log = []; this.replay = null; }
+  // adds a mesh part; closed shapes are flipped automatically if they come out inside-out (a second pose of the same part replays the first decision)
+  add(group, P, I, U, C, flip) {
     let vol = 0; for (let i = 0; i < I.length; i += 3) { const a = I[i] * 3, b = I[i + 1] * 3, c = I[i + 2] * 3; vol += P[a] * (P[b + 1] * P[c + 2] - P[b + 2] * P[c + 1]) + P[a + 1] * (P[b + 2] * P[c] - P[b] * P[c + 2]) + P[a + 2] * (P[b] * P[c + 1] - P[b + 1] * P[c]); }
+    if (flip === undefined) flip = this.replay ? this.replay.shift() : vol < 0; this.log.push(flip);
     const n = I.length, pos = new Float32Array(n * 3), uv = new Float32Array(n * 2), col = new Float32Array(n * 3).fill(1), h = this.L / 2;
-    for (let i = 0; i < n; i++) { const k = I[vol < 0 ? i - (i % 3) + [0, 2, 1][i % 3] : i]; pos[i * 3] = P[k * 3]; pos[i * 3 + 1] = P[k * 3 + 1]; pos[i * 3 + 2] = P[k * 3 + 2] - h; if (U) { uv[i * 2] = U[k * 2]; uv[i * 2 + 1] = 1 - U[k * 2 + 1]; } if (C) { col[i * 3] = C[k * 3]; col[i * 3 + 1] = C[k * 3 + 1]; col[i * 3 + 2] = C[k * 3 + 2]; } }
+    for (let i = 0; i < n; i++) { const k = I[flip ? i - (i % 3) + [0, 2, 1][i % 3] : i]; pos[i * 3] = P[k * 3]; pos[i * 3 + 1] = P[k * 3 + 1]; pos[i * 3 + 2] = P[k * 3 + 2] - h; if (U) { uv[i * 2] = U[k * 2]; uv[i * 2 + 1] = 1 - U[k * 2 + 1]; } if (C) { col[i * 3] = C[k * 3]; col[i * 3 + 1] = C[k * 3 + 1]; col[i * 3 + 2] = C[k * 3 + 2]; } }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     (this.g[group] = this.g[group] || []).push(g);
@@ -61,9 +62,60 @@ class Builder {
     for (let j = 0; j < nc; j++) I.push(j * 2, j * 2 + 1, j * 2 + 2, j * 2 + 1, j * 2 + 3, j * 2 + 2);
     this.add(group, P, I, U);
   }
+  // Part of an airfoil surface between the chord fractions in cs. Used to cut hinged surfaces out of a wing or fin:
+  // the fixed part ends in a wall at the hinge, the moving part starts with a rounded nose centred on the hinge line.
+  slice(group, rows, cs, place, uvf, o = {}) {
+    const n = cs.length - 1, sec = (r) => {
+      const T = (c) => foil(c) * r[r.length - 1], S = (c) => lerp(r[1], r[2], c), p = []; for (let k = n; k >= 0; k--) p.push([T(cs[k]), S(cs[k])]);
+      if (o.nose) { const h = T(cs[0]), s = S(cs[0]); for (let a = 1; a < 6; a++) p.push([h * Math.cos((Math.PI * a) / 6), s - h * Math.sin((Math.PI * a) / 6)]); }
+      for (let k = cs[0] === 0 ? 1 : 0; k <= n; k++) p.push([-T(cs[k]), S(cs[k])]);
+      return p;
+    };
+    const Q = rows.map(sec), m = Q[0].length, P = [], U = [], I = [], wall = cs[n] < 1;
+    rows.forEach((r, i) => Q[i].forEach(([t, s], j) => { P.push(...place(r, t, s)); U.push(...uvf(r, s, j <= n)); }));
+    const J = m - 1 + (wall ? 1 : 0); for (let i = 0; i < rows.length - 1; i++) for (let j = 0; j < J; j++) { const a = i * m + j, b = i * m + ((j + 1) % m), c = a + m, d = b + m; I.push(a, c, b, b, c, d); }
+    // outward = the side the thickness points to on the upper surface
+    const v = (k) => [P[k * 3], P[k * 3 + 1], P[k * 3 + 2]], A = v(1), E = v(1 + m), F = v(2), e1 = E.map((x, k) => x - A[k]), e2 = F.map((x, k) => x - A[k]), nr = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+    const hi = place(rows[0], 1, Q[0][1][1]), lo = place(rows[0], -1, Q[0][1][1]), flip = nr[0] * (hi[0] - lo[0]) + nr[1] * (hi[1] - lo[1]) + nr[2] * (hi[2] - lo[2]) < 0;
+    this.add(group, P, I, U, null, flip);
+    for (const [on, i] of [[o.ribA, 0], [o.ribB, rows.length - 1]]) if (on) { const p = [], u = [], x = []; Q[i].forEach(([t, s]) => { p.push(...place(rows[i], t, s)); u.push(...uvf(rows[i], s, true)); }); for (let j = 0; j < Math.floor(m / 2); j++) x.push(j, j + 1, m - 1 - j, j + 1, m - 2 - j, m - 1 - j); this.add(group, p, x, u, null, false); }
+  }
+  // a wing or fin with its hinged surfaces cut out; returns the hinge line of each one
+  cut(group, st, parts, nc, place, uvf) {
+    const cos = []; for (let k = 0; k <= nc; k++) cos.push(0.5 - 0.5 * Math.cos((Math.PI * k) / nc));
+    const cs = [...cos.filter((c) => c === 0 || c === 1 || !parts.some((p) => Math.abs(p.f - c) < 0.03)), ...new Set(parts.map((p) => p.f))].sort((a, b) => a - b);
+    const span = (x0, x1) => [wingAt(st, x0), ...st.filter((r) => r[0] > x0 + 1e-3 && r[0] < x1 - 1e-3), wingAt(st, x1)], x0 = st[0][0], x1 = st[st.length - 1][0], out = []; let at = x0;
+    for (const p of parts) {
+      if (p.a > at + 1e-3) this.slice(group, span(at, p.a), cs, place, uvf, { ribA: at > x0, ribB: 1 });
+      this.slice(group, span(p.a, p.b), cs.filter((c) => c <= p.f), place, uvf);
+      this.slice('skin@' + p.name, span(p.a, p.b), cs.filter((c) => c >= p.f), place, uvf, { nose: 1, ribA: 1, ribB: 1 });
+      const h = (x) => { const r = wingAt(st, x); return place(r, 0, lerp(r[1], r[2], p.f)); }; out.push({ ...p, p0: h(p.a), p1: h(p.b) }); at = p.b;
+    }
+    this.slice(group, span(at, x1), cs, place, uvf, { ribA: at > x0, ribB: 1 });
+    return out;
+  }
   box(group, x0, x1, y0, y1, s0, s1, col) { const g = new THREE.BoxGeometry(x1 - x0, y1 - y0, s1 - s0).toNonIndexed(), p = g.attributes.position, P = [], I = [], C = []; for (let i = 0; i < p.count; i++) { P.push(p.getX(i) + (x0 + x1) / 2, p.getY(i) + (y0 + y1) / 2, p.getZ(i) + (s0 + s1) / 2); I.push(i); if (col) C.push(...col); } this.add(group, P, I, null, col && C); }
   tube(group, prof, x, y, seg, col, sx = 1, sy = 1) { this.grid(group, prof.length - 1, seg, (i, j) => { const a = (j / seg) * Math.PI * 2; return [x + Math.sin(a) * prof[i][1] * sx, y + Math.cos(a) * prof[i][1] * sy, prof[i][0]]; }, null, col && ((i) => (typeof col === 'function' ? col(i) : col))); }
-  done() { const out = {}; for (const [k, list] of Object.entries(this.g)) { const m = mergeGeometries(list); out[k] = k === 'dark' || k === 'glow' ? (m.computeVertexNormals(), m) : toCreasedNormals(m, 0.62); } return out; }
+  done() { const out = {}; for (const [k, list] of Object.entries(this.g)) { const m = mergeGeometries(list), b = k.split('@')[0]; out[k] = b === 'dark' || b === 'glow' ? (m.computeVertexNormals(), m) : toCreasedNormals(m, 0.62); } return out; }
+}
+
+// One engine nozzle. tag puts it in its own movable group; k scales the exit (petals close at cruise and open with the afterburner).
+function nozzle(B, n, x, tag, k, hi, seg, tvc) {
+  const G = (g) => (tag ? `${g}@${tag}` : g), len = n.s1 - n.s0;
+  if (n.kind === '2d') { // rectangular nozzle: upper and lower wedge flaps
+    const w = n.r0 * 0.96, h0 = n.h0, h1 = n.h1 * k;
+    B.loft(G('metal'), [[n.s0 - 0.35, x, n.y, w * 1.05, h0 * 1.08, h0 * 1.08, 9, 9], [n.s0 + len * 0.45, x, n.y, w, h0 * 0.8, h0 * 0.8, 10, 10], [n.s1, x, n.y, n.r1 * 0.96, h1, h1, 12, 12]], { seg: 24, rings: 6, col: (s) => { const q = (s - n.s0) / len; return [0.42 - q * 0.12, 0.42 - q * 0.13, 0.44 - q * 0.12]; } });
+    B.loft(G('dark'), [[n.s0 - 0.2, x, n.y, w * 0.9, h0 * 0.7, h0 * 0.7, 9, 9], [n.s1 + 0.005, x, n.y, n.r1 * 0.9, h1 * 0.84, h1 * 0.84, 12, 12]], { seg: 24, rings: 1, col: () => [0.07, 0.06, 0.06] });
+    B.cap(G('glow'), [x, n.y, w * 0.8, n.h1 * 0.7, n.h1 * 0.7, 9, 9], n.s0 + len * 0.35, 16);
+    return;
+  }
+  const N = n.kind === 'serr' ? 15 : 18, sub = hi ? 3 : 1, burnt = (q) => [0.40 - q * 0.20, 0.36 - q * 0.19, 0.35 - q * 0.15], r1 = Math.min(n.r0 * 0.98, n.r1 * k), tooth = n.kind === 'serr' ? 0.14 : 0;
+  if (tvc) { const p = []; for (let i = 0; i <= 6; i++) { const f = lerp(-1.05, 0.05, i / 6); p.push([n.s0 + n.r0 * 0.985 * Math.sin(f), n.r0 * 0.985 * Math.cos(f)]); } B.tube(G('metal'), p, x, n.y, seg, (i) => [0.36 - i * 0.012, 0.33 - i * 0.012, 0.32 - i * 0.01]); } // ball joint keeps the gap closed as the nozzle swivels
+  for (let q = 0; q < N; q++) { const a0 = ((q + 0.05) / N) * 6.28319, a1 = ((q + 0.95) / N) * 6.28319;
+    B.grid(G('metal'), 4, sub * 2, (i, j) => { const f = i / 4, t = lerp(a0, a1, j / (sub * 2)), r = lerp(n.r0 * 0.985, r1, Math.pow(f, 1.35)) + (q % 2 ? 0.012 : 0), ed = 1 - Math.abs((j / (sub * 2)) * 2 - 1); return [x + Math.sin(t) * r, n.y + Math.cos(t) * r, n.s0 + f * len + (i === 4 ? tooth * (ed - 0.5) : 0)]; }, null, (i, j) => { const c = burnt(i / 4), e = j === 0 || j === sub * 2 ? 0.55 : 1; return [c[0] * e, c[1] * e, c[2] * e]; }); }
+  B.tube(G('dark'), [[n.s1 - 0.01, r1 * 0.965], [n.s1 - len * 0.45, lerp(n.r0 * 0.86, r1, 0.45) * 0.93], [n.s0 - 0.25, n.r0 * 0.86]], x, n.y, seg, (i) => [[0.16, 0.13, 0.12], [0.08, 0.06, 0.055], [0.03, 0.025, 0.025]][i]);
+  B.cap(G('dark'), [x, n.y, n.r0 * 0.86, n.r0 * 0.86, n.r0 * 0.86, 2, 2], n.s0 - 0.24, seg);
+  B.grid(G('glow'), 1, seg, (i, j) => { const t = (j / seg) * 6.28319, r = n.r0 * (i ? 0.74 : 0.42); return [x + Math.sin(t) * r, n.y + Math.cos(t) * r, n.s0 - 0.2]; });
 }
 
 function store(B, kind, x, y, s, hi) { // y = attachment height
@@ -100,40 +152,38 @@ export function airframe(id, hi) {
     if (n.split) B.foil('skin', [[-0.62, s0 - 0.75, s0 + 0.5, 0.05], [0.0, s0 - n.split, s0 + 0.5, 0.05], [0.6, s0 - 0.7, s0 + 0.5, 0.05]], 3, (r, t, s) => [sg * (q[0] - q[2] - 0.04 + t), q[1] + r[0], s], () => [0.3, REG.nac[0] + 0.05]);
   }
   for (const p of a.pods || []) for (const sg of [1, -1]) { const n = p.s1 - p.s0, k = p.flat || 1; B.tube('skin', [[0, 0.02], [0.08, 0.6], [0.2, 0.95], [0.4, 1], [0.7, 0.95], [0.92, 0.55], [1, 0.05]].map(([f, r]) => [p.s0 + f * n, p.r * r]), sg * p.x, p.y, hi ? 14 : 8, null, 1, k); }
-  // --- lifting surfaces
+  // --- lifting surfaces. On the close-up model every control surface is its own hinged part.
+  const mv = MOVES[id] || {}, live = hi && !big, parts = [], hinge = (o) => parts.push(o), W = (a.swing || {}).st || a.wing;
   const wuv = (r, s) => [s / L, lerp(REG.wing[0], REG.wing[1], 0.015 + 0.97 * (r[0] / hs))];
+  const swing = a.swing && [];
   for (const sg of [1, -1]) {
-    B.foil('skin', a.wing, nc, (r, t, s) => [sg * r[0], r[3] + t, s], wuv);
-    const tail = (st, part) => { const s0 = Math.min(...st.map((r) => r[1])), s1 = Math.max(...st.map((r) => r[2])), x1 = st[st.length - 1][0], v = REG.fin; B.foil('skin', st, nc, (r, t, s) => [sg * r[0], r[3] + t, s], (r, s) => [0.5 + part * 0.25 + 0.005 + 0.24 * ((s - s0) / (s1 - s0)), lerp(v[0], v[1], 0.02 + 0.95 * (r[0] / x1))]); };
-    if (a.stab) tail(a.stab, 0); if (a.can) tail(a.can, 1);
+    const T = sg > 0 ? 'R' : 'L', flat = (r, t, s) => [sg * r[0], r[3] + t, s];
+    const panel = (group, st, parent) => { if (!live) return B.foil(group, st, nc, flat, wuv); for (const p of B.cut(group, st, wingLayout(id).list.map((f, i) => ({ ...f, name: `f${i}${T}` })), nc, flat, wuv)) hinge({ ...p, side: sg, parent }); };
+    if (a.swing) { B.foil('skin', a.wing, nc, flat, wuv); panel('skin@sw' + T, a.swing.st, 'sw' + T); } else panel('skin', a.wing);
+    const tail = (st, part, job) => { const s0 = Math.min(...st.map((r) => r[1])), s1 = Math.max(...st.map((r) => r[2])), x0 = st[0][0], x1 = st[st.length - 1][0], v = REG.fin, uv = (r, s) => [0.5 + part * 0.25 + 0.005 + 0.24 * ((s - s0) / (s1 - s0)), lerp(v[0], v[1], 0.02 + 0.95 * (r[0] / x1))], name = job + T;
+      B.foil(job && live ? 'skin@' + name : 'skin', st, nc, flat, uv);
+      if (job && live) { const m = wingAt(st, x0 + (x1 - x0) * 0.35), s = lerp(m[1], m[2], 0.5), p0 = flat(st[0], 0, s), e = st[st.length - 1]; hinge({ name, job, side: sg, p0, p1: [sg * x1, lerp(st[0][3], e[3], 1), s] }); } };
+    if (a.stab) tail(a.stab, 0, 'stab'); if (a.can) tail(a.can, 1, mv.fixedCan ? '' : 'can');
     for (const l of a.link || []) { if (l.up) for (const s of [1]) B.foil('skin', [[l.y0, l.le + 0.5 * s, l.te, l.t], [l.y1, l.le, l.te + 0.6, l.t]], 4, (r, t, z) => [sg * (l.x0 + l.x1) / 2 + t, r[0], z], () => [0.3, REG.nac[0] + 0.05]); else B.foil('skin', [[l.x0, l.le, l.te, l.y0, l.t], [l.x1, l.le, l.te, l.y1, l.t]], 4, (r, t, z) => [sg * r[0], r[3] + t, z], () => [0.6, REG.body[0] + 0.05]); }
   }
-  const finSet = (list, down) => { for (const f of list || []) for (const sg of f.x ? [1, -1] : [1]) { const c = (f.cant * Math.PI) / 180, cs = Math.cos(c), sn = Math.sin(c), d = down ? -1 : 1, st = f.st, s0 = Math.min(...st.map((r) => r[1])), s1 = Math.max(...st.map((r) => r[2])), H = st[st.length - 1][0], v = REG.fin;
-    B.foil('skin', st, nc, (r, t, s) => [sg * (f.x + sn * r[0] + cs * t), f.y + d * (cs * r[0]) - d * sn * t, s], (r, s) => (down ? [0.02 + 0.1 * ((s - s0) / (s1 - s0)), lerp(v[0], v[1], 0.2)] : [0.005 + 0.49 * ((s - s0) / (s1 - s0)), lerp(v[0], v[1], 0.98 - 0.96 * (r[0] / H))])); } };
+  const finSet = (list, down) => { for (const f of list || []) for (const sg of f.x ? [1, -1] : [1]) { const c = (f.cant * Math.PI) / 180, cs = Math.cos(c), sn = Math.sin(c), d = down ? -1 : 1, st = f.st, s0 = Math.min(...st.map((r) => r[1])), s1 = Math.max(...st.map((r) => r[2])), H = st[st.length - 1][0], v = REG.fin, side = f.x ? sg : 0, T = sg > 0 ? 'R' : 'L';
+    const place = (r, t, s) => [sg * (f.x + sn * r[0] + cs * t), f.y + d * (cs * r[0]) - d * sn * t, s], uv = (r, s) => (down ? [0.02 + 0.1 * ((s - s0) / (s1 - s0)), lerp(v[0], v[1], 0.2)] : [0.005 + 0.49 * ((s - s0) / (s1 - s0)), lerp(v[0], v[1], 0.98 - 0.96 * (r[0] / H))]), ru = live && !down && rudderLayout(id);
+    if (ru) for (const p of B.cut('skin', st, [{ ...ru, name: 'rud' + T }], nc, place, uv)) hinge({ ...p, job: 'rud', side });
+    else if (live && !down) { const m = wingAt(st, H * 0.4), s = lerp(m[1], m[2], 0.5); B.foil('skin@fin' + T, st, nc, place, uv); hinge({ name: 'fin' + T, job: 'fin', side, vtail: f.cant > 35, p0: place(st[0], 0, s), p1: place(st[st.length - 1], 0, s) }); }
+    else B.foil('skin', st, nc, place, uv); } };
   finSet(a.fins, false); finSet(a.vent, true);
-  // --- swing wings are separate parts so they can sweep with speed
-  const swing = a.swing && [1, -1].map((sg) => { const W = new Builder(L); W.foil('skin', a.swing.st, nc, (r, t, s) => [sg * r[0], r[3] + t, s], wuv); return W.done().skin; });
-  // --- nozzles
-  const exits = [];
-  for (const n of a.noz) for (const sg of n.x ? [1, -1] : [1]) {
-    const x = sg * n.x, len = n.s1 - n.s0, flat = n.kind === '2d';
-    if (n.kind === 'fan') { B.tube('dark', [[n.s0 - 0.1, n.r1 * 0.96], [n.s1 - 0.4, n.r1 * 0.3]], x, n.y, seg, [0.05, 0.05, 0.05]); B.tube('metal', [[n.s0 - 0.2, n.r1 * 0.45], [n.s1, n.r1 * 0.36], [n.s1 + 0.5, 0.03]], x, n.y, seg, [0.35, 0.33, 0.32]); }
-    else if (flat) { // rectangular vectoring nozzle: upper and lower wedge flaps
-      const w = n.r0 * 0.96, h0 = n.h0, h1 = n.h1;
-      B.loft('metal', [[n.s0 - 0.35, x, n.y, w * 1.05, h0 * 1.08, h0 * 1.08, 9, 9], [n.s0 + len * 0.45, x, n.y, w, h0 * 0.8, h0 * 0.8, 10, 10], [n.s1, x, n.y, n.r1 * 0.96, h1, h1, 12, 12]], { seg: 24, rings: 6, col: (s) => { const k = (s - n.s0) / len; return [0.42 - k * 0.12, 0.42 - k * 0.13, 0.44 - k * 0.12]; } });
-      B.loft('dark', [[n.s0 - 0.2, x, n.y, w * 0.9, h0 * 0.7, h0 * 0.7, 9, 9], [n.s1 + 0.005, x, n.y, n.r1 * 0.9, h1 * 0.84, h1 * 0.84, 12, 12]], { seg: 24, rings: 1, col: () => [0.07, 0.06, 0.06] });
-      B.cap('glow', [x, n.y, w * 0.8, h1 * 0.7, h1 * 0.7, 9, 9], n.s0 + len * 0.35, 16);
-    } else {
-      const N = n.kind === 'serr' ? 15 : 18, sub = hi ? 3 : 1, burnt = (k) => [0.40 - k * 0.20, 0.36 - k * 0.19, 0.35 - k * 0.15];
-      B.tube('metal', [[n.s0 - 0.45, n.r0 * 1.0], [n.s0 + 0.02, n.r0 * 1.015], [n.s0 + 0.05, n.r0 * 0.96]], x, n.y, seg, (i) => (i < 2 ? [0.50, 0.47, 0.46] : [0.2, 0.19, 0.19])); // heat-stained ring ahead of the petals
-      for (let k = 0; k < N; k++) { const a0 = ((k + 0.05) / N) * 6.28319, a1 = ((k + 0.95) / N) * 6.28319, tooth = n.kind === 'serr' ? 0.14 : 0;
-        B.grid('metal', 4, sub * 2, (i, j) => { const q = i / 4, t = lerp(a0, a1, j / (sub * 2)), r = lerp(n.r0 * 0.985, n.r1, Math.pow(q, 1.35)) + (k % 2 ? 0.012 : 0), ed = 1 - Math.abs((j / (sub * 2)) * 2 - 1); return [x + Math.sin(t) * r, n.y + Math.cos(t) * r, n.s0 + q * len + (i === 4 ? tooth * (ed - 0.5) : 0)]; }, null, (i, j) => { const c = burnt(i / 4), e = j === 0 || j === sub * 2 ? 0.55 : 1; return [c[0] * e, c[1] * e, c[2] * e]; }); }
-      B.tube('dark', [[n.s1 - 0.01, n.r1 * 0.965], [n.s1 - len * 0.45, n.r1 * 0.82], [n.s0 - 0.25, n.r0 * 0.86]], x, n.y, seg, (i) => [[0.16, 0.13, 0.12], [0.08, 0.06, 0.055], [0.03, 0.025, 0.025]][i]);
-      B.cap('dark', [x, n.y, n.r0 * 0.86, n.r0 * 0.86, n.r0 * 0.86, 2, 2], n.s0 - 0.24, seg);
-      B.grid('glow', 1, seg, (i, j) => { const t = (j / seg) * 6.28319, r = n.r0 * (i ? 0.74 : 0.42); return [x + Math.sin(t) * r, n.y + Math.cos(t) * r, n.s0 - 0.2]; });
+  // --- nozzles: built twice on the close-up model (cruise and afterburner exit size) so the petals can open
+  const exits = [], O = live ? new Builder(L) : null;
+  a.noz.forEach((n, i) => { for (const sg of n.x ? [1, -1] : [1]) {
+    const x = sg * n.x, fan = n.kind === 'fan', flat = n.kind === '2d', tag = live && !fan ? `noz${i}${sg > 0 ? 'R' : 'L'}` : '', tvc = mv.tvc;
+    if (fan) { B.tube('dark', [[n.s0 - 0.1, n.r1 * 0.96], [n.s1 - 0.4, n.r1 * 0.3]], x, n.y, seg, [0.05, 0.05, 0.05]); B.tube('metal', [[n.s0 - 0.2, n.r1 * 0.45], [n.s1, n.r1 * 0.36], [n.s1 + 0.5, 0.03]], x, n.y, seg, [0.35, 0.33, 0.32]); }
+    else {
+      if (!flat) B.tube('metal', [[n.s0 - 0.45, n.r0 * 1.0], [n.s0 + (tvc ? -0.04 : 0.02), n.r0 * 1.015], [n.s0 + (tvc ? -0.01 : 0.05), n.r0 * (tvc ? 0.985 : 0.96)]], x, n.y, seg, (k) => (k < 2 ? [0.50, 0.47, 0.46] : [0.2, 0.19, 0.19])); // heat-stained ring ahead of the petals
+      B.log = []; nozzle(B, n, x, tag, tag ? (flat ? 0.8 : 0.92) : 1, hi, seg, tag && tvc && !flat);
+      if (O) { O.replay = B.log.slice(); nozzle(O, n, x, tag, flat ? 1.35 : 1.2, hi, seg, tvc && !flat); hinge({ name: tag, job: 'noz', side: n.x ? sg : 0, tvc: tvc || null, p0: [x, n.y, n.s0 - (flat ? 0.1 : 0)], p1: [x + 1, n.y, n.s0 - (flat ? 0.1 : 0)] }); }
     }
-    exits.push({ x, y: n.y, z: n.s1 - h2 - (n.kind === 'fan' ? 0 : 0.12), rx: n.r1 * 0.92, ry: flat ? n.h1 * 0.95 : n.r1 * 0.92, fan: n.kind === 'fan' });
-  }
+    exits.push({ tag, x, y: n.y, z: n.s1 - h2 - (fan ? 0 : 0.12), rx: n.r1 * 0.88, ry: flat ? n.h1 * 0.9 : n.r1 * 0.88, fan });
+  } });
   // --- cockpit
   const cr = a.canopy.map((r) => [r[0], 0, r[1], r[2], r[3], 0.16, 2, 2]), cf = loftOf(cr), c0 = cr[0][0], c1 = cr[cr.length - 1][0];
   B.grid('glass', hi ? 22 : 9, hi ? 16 : 8, (i, j) => { const s = lerp(c0, c1, i / (hi ? 22 : 9)), q = cf(s), t = lerp(-Math.PI / 2, Math.PI / 2, j / (hi ? 16 : 8)), p = ringPoint(q, t); return [p[0], p[1], s]; });
@@ -155,8 +205,15 @@ export function airframe(id, hi) {
   if (a.irst) { const q = bf(c0 - 0.15); B.tube('glassb', [[-0.13, 0.02], [-0.08, 0.1], [0, 0.13], [0.08, 0.1], [0.12, 0.02]].map(([s, r]) => [c0 - 0.15 + s, r]), 0.1, q[1] + q[3] + 0.02, 10, [0.1, 0.12, 0.16]); }
   if (a.gun) for (let k = 0; k < 7; k++) { const t = (k / 7) * 6.2832; B.tube('metal', [[-0.35, 0.025], [0.9, 0.025]], Math.cos(t) * 0.09, -0.42 + Math.sin(t) * 0.09, 6, [0.16, 0.16, 0.17]); }
   if (!big && hi) { const s = L * 0.42, q = bf(s); B.foil('skin', [[0, s, s + 0.5, 0.04], [0.26, s + 0.2, s + 0.48, 0.02]], 3, (r, t, z) => [t, q[1] + q[3] - 0.03 + r[0], z], () => [0.45, REG.body[0] + 0.03]); const p = bf(s * 0.8); B.foil('skin', [[0, s * 0.8, s * 0.8 + 0.4, 0.04], [0.22, s * 0.8 + 0.16, s * 0.8 + 0.38, 0.02]], 3, (r, t, z) => [t, p[1] - p[4] + 0.03 - r[0], z], () => [0.4, REG.body[1] - 0.03]); }
-  const W = (a.swing || {}).st || a.wing, tip = W[W.length - 1];
+  const tip = W[W.length - 1];
   for (const st of a.stores || []) for (const sg of [1, -1]) { if (st[2] === 'tip') store(B, 'tip', sg * (tip[0] + 0.05), tip[3], (tip[1] + tip[2]) / 2 - 0.35, hi); else { const r = wingAt(a.wing, st[0]); store(B, st[2], sg * st[0], r[3] - r[4] * 0.4, st[1], hi); } }
   const lights = [[tip[0], tip[3], (tip[1] + tip[2]) / 2, 0], [-tip[0], tip[3], (tip[1] + tip[2]) / 2, 1]];
-  return (CACHE[key] = { a, geo: B.done(), swing, exits, lights, hs, uvN, bf, cf });
+  const geo = B.done();
+  if (O) for (const [k, list] of Object.entries(O.g)) if (!k.startsWith('glow')) geo[k].morphAttributes.position = [mergeGeometries(list).attributes.position]; // "open" pose
+  if (swing) swing.push(geo['skin@swR'], geo['skin@swL']);
+  for (const p of parts) { // hinge axes always point right (or up), so a positive angle means trailing edge down (or right) on both sides
+    const d = p.p1.map((v, i) => v - p.p0[i]), l = Math.hypot(...d), s = (p.job === 'rud' || p.job === 'fin' ? d[1] : d[0]) < 0 ? -1 : 1;
+    p.axis = d.map((v) => (v * s) / l); p.at = [p.p0[0], p.p0[1], p.p0[2] - h2]; p.geo = ['skin', 'metal', 'dark', 'glow'].filter((g) => geo[`${g}@${p.name}`]).map((g) => [g, geo[`${g}@${p.name}`]]);
+  }
+  return (CACHE[key] = { id, a, geo, parts, swing, exits, lights, hs, uvN, bf, cf });
 }

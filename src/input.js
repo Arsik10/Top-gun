@@ -10,6 +10,7 @@ export class Input {
     this.mouse = { x: 0, y: 0, l: false, r: false, rEdge: false };
     this.held = {}; this.tap = {};
     this.thrId = null;
+    this.look = { id: null, x: 0, y: 0, dx: 0, dy: 0, mid: false }; // free look
     this.isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
     this.active = false; // only read gameplay input while flying
 
@@ -20,18 +21,19 @@ export class Input {
       this.keys[e.code] = true;
     });
     window.addEventListener('keyup', (e) => { this.keys[e.code] = false; });
-    window.addEventListener('blur', () => { this.keys = {}; this.held = {}; this.mouse.l = this.mouse.r = false; });
+    window.addEventListener('blur', () => { this.keys = {}; this.held = {}; this.mouse.l = this.mouse.r = this.look.mid = false; });
   }
 
   bind(canvas, root) {
     // mouse on the game canvas
-    canvas.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') { this.mouse.x = e.clientX; this.mouse.y = e.clientY; } });
+    canvas.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') { if (this.look.mid || this.keys.KeyV) this.swing(e.clientX - this.look.x, e.clientY - this.look.y); this.look.x = e.clientX; this.look.y = e.clientY; if (!this.look.mid && !this.keys.KeyV) { this.mouse.x = e.clientX; this.mouse.y = e.clientY; } } });
     canvas.addEventListener('pointerdown', (e) => {
       if (e.pointerType !== 'mouse') return;
       if (e.button === 0) this.mouse.l = true;
+      if (e.button === 1) { this.look.mid = true; e.preventDefault(); }
       if (e.button === 2) { this.mouse.r = true; this.mouse.rEdge = true; }
     });
-    window.addEventListener('pointerup', (e) => { if (e.pointerType === 'mouse') { if (e.button === 0) this.mouse.l = false; if (e.button === 2) this.mouse.r = false; } });
+    window.addEventListener('pointerup', (e) => { if (e.pointerType === 'mouse') { if (e.button === 0) this.mouse.l = false; if (e.button === 1) this.look.mid = false; if (e.button === 2) this.mouse.r = false; } });
     window.addEventListener('contextmenu', (e) => e.preventDefault());
 
     // virtual stick
@@ -65,6 +67,13 @@ export class Input {
     };
     zone.addEventListener('pointerup', end); zone.addEventListener('pointercancel', end);
 
+    // free look: swipe anywhere on the right side that is not a button
+    const eye = root.querySelector('#lookZone'), L = this.look;
+    eye.addEventListener('pointerdown', (e) => { if (L.id !== null) return; L.id = e.pointerId; L.x = e.clientX; L.y = e.clientY; eye.setPointerCapture(e.pointerId); e.preventDefault(); });
+    eye.addEventListener('pointermove', (e) => { if (e.pointerId !== L.id) return; this.swing(e.clientX - L.x, e.clientY - L.y); L.x = e.clientX; L.y = e.clientY; });
+    const drop = (e) => { if (e.pointerId === L.id) L.id = null; };
+    eye.addEventListener('pointerup', drop); eye.addEventListener('pointercancel', drop);
+
     // buttons
     root.querySelectorAll('[data-btn]').forEach((el) => {
       const name = el.dataset.btn;
@@ -88,11 +97,12 @@ export class Input {
     thr.addEventListener('pointerup', thrEnd); thr.addEventListener('pointercancel', thrEnd);
   }
 
-  reset() { this.throttle = 0.8; this.ab = false; this.edge = {}; this.tap = {}; this.held = {}; this.mouse.l = this.mouse.r = false; }
+  swing(dx, dy) { const k = 3.4 / Math.max(280, Math.min(window.innerWidth, window.innerHeight)); this.look.dx += dx * k; this.look.dy -= dy * k * 0.8; } // a swipe across the short side of the screen turns the view right round
+  reset() { this.look.id = null; this.look.dx = this.look.dy = 0; this.look.mid = false; this.throttle = 0.8; this.ab = false; this.edge = {}; this.tap = {}; this.held = {}; this.mouse.l = this.mouse.r = false; }
 
   read(dt, st) {
     const k = this.keys, e = this.edge, t = this.tap, h = this.held;
-    let pitch = 0, roll = 0, yaw = 0;
+    let pitch = 0, roll = 0, yaw = 0, padLook = null;
     if (k.KeyS || k.ArrowDown) pitch += 1;
     if (k.KeyW || k.ArrowUp) pitch -= 1;
     if (k.KeyD || k.ArrowRight) roll += 1;
@@ -101,7 +111,7 @@ export class Input {
     if (k.KeyQ) yaw -= 1;
     const sens = st.sens || 1;
     if (this.stick.id !== null) { roll += curve(this.stick.x) * sens; pitch += curve(this.stick.y) * sens; }
-    else if (st.mouse && !this.isTouch) {
+    else if (st.mouse && !this.isTouch && !this.look.mid && !k.KeyV) {
       const s = Math.min(window.innerWidth, window.innerHeight) * 0.36;
       roll += curve(clamp((this.mouse.x - window.innerWidth / 2) / s, -1, 1)) * sens;
       pitch += curve(clamp((this.mouse.y - window.innerHeight / 2) / s, -1, 1)) * sens;
@@ -122,8 +132,10 @@ export class Input {
     const gp = pads && pads[0];
     if (gp && gp.connected) {
       const dz = (v) => (Math.abs(v) < 0.12 ? 0 : v);
-      roll += dz(gp.axes[0] || 0); pitch += dz(gp.axes[1] || 0); yaw += dz(gp.axes[2] || 0);
+      roll += dz(gp.axes[0] || 0); pitch += dz(gp.axes[1] || 0);
       const b = (i) => gp.buttons[i] && gp.buttons[i].pressed;
+      const lx = dz(gp.axes[2] || 0), ly = dz(gp.axes[3] || 0); if (lx || ly) padLook = [lx * 2.9, -ly * 1.1];
+      yaw += (b(15) ? 1 : 0) - (b(14) ? 1 : 0);
       const pe = (i, n) => { const v = b(i); const was = this['gp' + n]; this['gp' + n] = v; return v && !was; };
       gun = gun || b(7); fireHeld = fireHeld || b(0);
       firePressed = pe(0, 'f') || firePressed; flare = pe(1, 'c') || flare; nextTarget = pe(2, 't') || nextTarget; nextWeapon = pe(3, 'w') || nextWeapon;
@@ -133,10 +145,12 @@ export class Input {
     }
     if (st.invertY) pitch = -pitch;
     if (this.thrFill) { this.thrFill.style.height = (this.ab ? 100 : this.throttle * 90) + '%'; this.thrFill.classList.toggle('ab', this.ab); }
+    const L = this.look, lookX = L.dx, lookY = L.dy, looking = L.id !== null || L.mid || !!k.KeyV; L.dx = L.dy = 0;
     this.edge = {}; this.tap = {}; this.mouse.rEdge = false;
     return {
       pitch: clamp(pitch, -1, 1), roll: clamp(roll, -1, 1), yaw: clamp(yaw, -1, 1), throttle: this.throttle, ab: this.ab,
       boost: !!(up || h.boost || (gp && gp.connected && gp.buttons[5] && gp.buttons[5].pressed)), brake: !!brake, gun: !!gun, fireHeld: !!fireHeld, firePressed: !!firePressed, flare: !!flare, nextTarget: !!nextTarget, nextWeapon: !!nextWeapon, cam: !!cam, pause: !!pause,
+      looking, lookX, lookY, padLook, // free look: view angles added this frame, or a stick position
     };
   }
 }

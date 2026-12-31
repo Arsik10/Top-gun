@@ -292,6 +292,44 @@ export const AF = {
   },
 };
 
+// Moving surfaces. flaps: [from, to, hinge, job] as fractions of the span outside x0 and of the chord.
+//   flap = high-lift, ail = roll, flaperon = both, elevin / elevout = inner / outer elevon on tailless deltas
+// fin: 'all' = the whole fin pivots, otherwise it carries a rudder.   tvc: 'pitch' = flat nozzles tilt up and down, '3d' = round nozzles swivel
+const PLAIN = [[0.03, 0.46, 0.76, 'flap'], [0.5, 0.9, 0.78, 'ail']], DELTA = [[0.03, 0.46, 0.85, 'elevin'], [0.49, 0.93, 0.85, 'elevout']];
+export const MOVES = {
+  sparrow: { flaps: [[0.04, 0.42, 0.74, 'flap'], [0.46, 0.76, 0.74, 'ail']] },
+  kite: { flaps: DELTA },
+  kestrel: { flaps: [[0.02, 0.72, 0.77, 'flaperon']] },
+  javelin: { flaps: [[0.04, 0.52, 0.78, 'flap'], [0.56, 0.9, 0.78, 'ail']] },
+  bulldog: { x0: 0.75, flaps: [[0.0, 0.2, 0.78, 'flap'], [0.3, 0.57, 0.78, 'flap'], [0.6, 0.92, 0.76, 'ail']] },
+  spook: { flaps: [[0.03, 0.34, 0.78, 'flap'], [0.37, 0.58, 0.78, 'ail']] },
+  tempest: { x0: 3.3, flaps: [[0.0, 0.6, 0.74, 'flap'], [0.63, 0.92, 0.74, 'flap']] }, // rolls with its tail, as the real one does with wings swept
+  fulmar: { flaps: [[0.03, 0.5, 0.74, 'flap'], [0.54, 0.86, 0.75, 'ail']] },
+  rapier: { flaps: DELTA },
+  aquila: { x0: 1.95, flaps: [[0.0, 0.36, 0.77, 'flap'], [0.42, 0.78, 0.77, 'ail']] },
+  oasis: { flaps: DELTA, fixedCan: 1 },
+  stormbird: { x0: 1.66, flaps: [[0.0, 0.46, 0.72, 'flap'], [0.5, 0.86, 0.73, 'ail']] },
+  cobra: { flaps: [[0.02, 0.66, 0.76, 'flaperon']], tvc: '3d' },
+  cyclone: { flaps: [[0.03, 0.48, 0.85, 'elevin'], [0.51, 0.9, 0.85, 'elevout']] },
+  squall: { flaps: DELTA },
+  bolt: { flaps: [[0.03, 0.8, 0.78, 'flaperon']] },
+  gambit: { flaps: [[0.04, 0.5, 0.82, 'flap'], [0.53, 0.88, 0.82, 'ail']], fin: 'all', tvc: '3d' },
+  wraith: { flaps: [[0.04, 0.5, 0.8, 'flaperon'], [0.53, 0.86, 0.8, 'ail']], tvc: 'pitch' },
+  spectre: { flaps: [[0.03, 0.5, 0.8, 'flaperon'], [0.53, 0.84, 0.8, 'ail']], fin: 'all', tvc: '3d' },
+  widow: { x0: 2.45, flaps: [[0.03, 0.46, 0.84, 'flap'], [0.5, 0.88, 0.84, 'ail']], fin: 'all' },
+  seraph: { flaps: [[0.03, 0.5, 0.84, 'elevin'], [0.53, 0.88, 0.84, 'elevout']], fin: 'all' },
+  phantasm: { x0: 2.45, flaps: [[0.03, 0.45, 0.85, 'elevin'], [0.48, 0.88, 0.85, 'elevout']], tvc: 'pitch' },
+};
+// hinge layout in metres, shared by the geometry (where the wing is cut) and the paint (where the gaps are drawn)
+export function wingLayout(id) {
+  const a = AF[id], m = MOVES[id] || {}, st = (a.swing || {}).st || a.wing, x1 = st[st.length - 1][0];
+  let x0 = st[Math.min(1, st.length - 1)][0];
+  for (let i = 1; i < st.length; i++) if ((st[i - 1][2] - st[i][2]) / (st[i][0] - st[i - 1][0]) > 1.2) x0 = st[i][0]; // outboard of a fuselage shelf
+  x0 = m.x0 || Math.max(x0, Math.max(...a.body.map((b) => b[2])) * 0.9);
+  return { x0, x1, list: (m.flaps || (a.stab ? PLAIN : DELTA)).map(([p, q, f, job]) => ({ a: x0 + (x1 - x0) * p, b: x0 + (x1 - x0) * q, f, job })) };
+}
+export function rudderLayout(id) { const a = AF[id], m = MOVES[id] || {}; if (!a.fins || m.fin === 'all') return null; const H = a.fins[0].st[a.fins[0].st.length - 1][0]; return { a: H * (a.big ? 0.1 : 0.16), b: H * 0.82, f: 0.72 }; }
+
 // size summary used by the flight code, camera and hangar
 export function frameShape(id) {
   const a = AF[id], w = (a.swing || {}).st || a.wing, t = w[w.length - 1];

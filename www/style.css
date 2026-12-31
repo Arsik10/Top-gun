@@ -124,6 +124,7 @@ p { color: #c3cfd8; line-height: 1.45; margin: 0.4em 0 0.8em; }
 #touch { display: none; position: fixed; inset: 0; pointer-events: none; }
 #touch > * { pointer-events: auto; position: absolute; }
 #stickZone { left: 0; top: 22%; bottom: 0; width: 44%; }
+#lookZone { right: 0; top: 0; bottom: 0; width: 56%; }
 #stickBase, #stickKnob { display: none; border-radius: 50%; pointer-events: none !important; }
 #stickBase { border: 2px solid rgba(157, 255, 200, 0.4); background: rgba(157, 255, 200, 0.06); }
 #stickKnob { width: 52px; height: 52px; background: rgba(157, 255, 200, 0.4); border: 2px solid rgba(157, 255, 200, 0.8); }
@@ -135,7 +136,7 @@ p { color: #c3cfd8; line-height: 1.45; margin: 0.4em 0 0.8em; }
 .tb.tgt { right: calc(8vh + 56px); bottom: 28vh; }
 .tb.wpn { right: calc(50vh + 110px); bottom: 4vh; --s: clamp(40px, 11vh, 66px); }
 .tb.brk { right: calc(48vh + 104px); bottom: 18vh; --s: clamp(40px, 11vh, 66px); }
-.tb.boost { display: none; right: max(1.5vh, env(safe-area-inset-right)); bottom: 27vh; --s: clamp(48px, 14vh, 82px); border-color: rgba(255, 178, 41, 0.9); color: #ffb229; }
+.tb.boost { display: none; right: max(1.5vh, env(safe-area-inset-right)); bottom: 26vh; --s: clamp(54px, 16vh, 94px); border-color: rgba(255, 178, 41, 0.9); color: #ffb229; line-height: 1.15; text-align: center; }
 body.easy .tb.boost { display: flex; }
 body.easy #thr { display: none; }
 body.easy .tb.brk { right: max(1.5vh, env(safe-area-inset-right)); bottom: 7vh; --s: clamp(48px, 14vh, 82px); }

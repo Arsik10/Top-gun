@@ -7,7 +7,7 @@ const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 const RED = '#ff5a4a', GRN = '#7dffb0', BLU = '#6fc3ff', YEL = '#ffd24a', HUDC = '#9dffc8';
 
 export class HUD {
-  constructor(canvas) { this.cv = canvas; this.ctx = canvas.getContext('2d'); this.W = 1; this.H = 1; this.dpr = 1; this.gfx = 0; this.t = 0; }
+  constructor(canvas) { this.cv = canvas; this.ctx = canvas.getContext('2d'); this.W = 1; this.H = 1; this.dpr = 1; this.t = 0; }
   resize(w, h) {
     this.dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     this.W = w; this.H = h;
@@ -37,19 +37,14 @@ export class HUD {
     const blink = Math.floor(this.t * 5) % 2 === 0;
     c.lineJoin = 'round'; c.textBaseline = 'middle';
 
-    // ---- vignettes (damage, g-force)
+    // ---- damage vignette
     const hpF = p.hp / p.maxHp;
-    if (p.alive) {
-      const gLim = p.easy ? 12 : 7.5; // no blackout penalty with easy controls
-      if (Math.abs(p.gload) > gLim) this.gfx = Math.min(1, this.gfx + dt * (Math.abs(p.gload) - gLim) * 0.22); else this.gfx = Math.max(0, this.gfx - dt * 0.7);
-    } else this.gfx = 0;
     const vig = (col, a) => {
       if (a <= 0.01) return;
       const gr = c.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.28, W / 2, H / 2, Math.max(W, H) * 0.72);
       gr.addColorStop(0, `rgba(${col},0)`); gr.addColorStop(1, `rgba(${col},${a})`);
       c.fillStyle = gr; c.fillRect(0, 0, W, H);
     };
-    vig('0,0,0', this.gfx * 0.92);
     vig('255,40,20', Math.max(g.flash * 1.6, hpF < 0.3 && p.alive ? 0.22 + 0.1 * Math.sin(this.t * 6) : 0));
 
     if (p.alive && !g.finished) {
@@ -118,9 +113,10 @@ export class HUD {
       }
 
       // ---- gun circle (close-up gunnery view): anything inside it is hit
-      if (g.zoom > 0.05 && g.assist) {
-        _l.copy(p.pos).addScaledVector(p.fwd, 1200);
-        const gc = this.proj(cam, _l), gr = Math.tan(g.aimCone) * focal;
+      _l.copy(p.pos).addScaledVector(p.fwd, 1200);
+      const b = this.proj(cam, _l);
+      if (g.zoom > 0.05 && !b.behind) {
+        const gc = b, gr = Math.tan(g.aimCone) * focal;
         const hot = p.input.gun && g.inCircle;
         c.globalAlpha = Math.min(1, g.zoom * 1.4);
         c.strokeStyle = hot ? RED : HUDC; c.lineWidth = (hot ? 3 : 2) * u;
@@ -132,14 +128,14 @@ export class HUD {
         if (!p.input.gun) g.inCircle = false;
       }
       // ---- boresight
-      _l.copy(p.pos).addScaledVector(p.fwd, 1200);
-      const b = this.proj(cam, _l);
+      if (!b.behind) {
       c.strokeStyle = g.hitMarker > 0 ? '#ffffff' : HUDC; c.lineWidth = 1.8 * u;
       const r = 9 * u;
       c.beginPath(); c.arc(b.x, b.y, r, 0, Math.PI * 2);
       c.moveTo(b.x - r * 2.4, b.y); c.lineTo(b.x - r, b.y); c.moveTo(b.x + r, b.y); c.lineTo(b.x + r * 2.4, b.y); c.moveTo(b.x, b.y - r); c.lineTo(b.x, b.y - r * 2); c.stroke();
       c.fillStyle = c.strokeStyle; c.fillRect(b.x - 1, b.y - 1, 2, 2);
       if (g.hitMarker > 0) { c.strokeStyle = RED; c.lineWidth = 2.5 * u; const q = 15 * u, i = 7 * u; c.beginPath(); for (const [sx, sy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { c.moveTo(b.x + sx * i, b.y + sy * i); c.lineTo(b.x + sx * q, b.y + sy * q); } c.stroke(); }
+      }
 
       // ---- target extras: lead, lock, off-screen arrow
       if (tgt) {
@@ -158,7 +154,7 @@ export class HUD {
         if (guided && sl.count > 0 && (kind === 'agm') === !tgt.isAircraft) {
           const cr = Math.min(Math.tan(sl.def.cone) * focal, H * 0.46);
           c.strokeStyle = 'rgba(157,255,200,0.28)'; c.lineWidth = 1.2 * u; c.setLineDash([6 * u, 8 * u]);
-          c.beginPath(); c.arc(b.x, b.y, cr, 0, Math.PI * 2); c.stroke(); c.setLineDash([]);
+          if (!b.behind) { c.beginPath(); c.arc(b.x, b.y, cr, 0, Math.PI * 2); c.stroke(); } c.setLineDash([]);
           if (s.on && p.lockT > 0) {
             const q = 26 * u + (1 - p.lockT) * 30 * u;
             c.strokeStyle = p.locked ? RED : YEL; c.lineWidth = (p.locked ? 3 : 2) * u;
@@ -193,7 +189,7 @@ export class HUD {
         font(10); c.fillStyle = 'rgba(157,255,200,0.75)'; c.fillText(sub, x0 + w / 2, y + h / 2 - 8 * u);
       };
       const cxw = Math.min(W * 0.27, 330 * u);
-      box(W / 2 - cxw, 'SPEED km/h', Math.round(p.speed * 3.6), `THR ${p.ab ? 'A/B' : Math.round(p.throttle * 100) + '%'}  ·  ${p.gload.toFixed(1)}G`, -1);
+      box(W / 2 - cxw, 'SPEED km/h', Math.round(p.speed * 3.6), p.ab ? 'AFTERBURNER' : p.input.brake ? 'BRAKING' : g.boostMode ? 'CRUISE' : `THROTTLE ${Math.round(p.throttle * 100)}%`, -1);
       box(W / 2 + cxw, 'ALTITUDE m', Math.round(p.pos.y), `AGL ${Math.round(agl)}`, 1);
       // heading
       const hd = ((Math.atan2(p.fwd.x, -p.fwd.z) * 180) / Math.PI + 360) % 360;
@@ -203,8 +199,7 @@ export class HUD {
       // ---- warnings
       const warns = [];
       if (p.incoming > 0) { warns.push(['MISSILE — FLARES!', RED]); sfx.warning(); }
-      if (p.stalled) warns.push(['STALL — THROTTLE UP', YEL]);
-      else if (agl + p.vel.y * 3 < 60 && agl < 900) warns.push(['PULL UP', RED]);
+      if (agl + p.vel.y * 3 < 60 && agl < 900) warns.push(['PULL UP', RED]);
       if (g.warn) warns.push([g.warn, YEL]);
       if (p.gun.over) warns.push(['GUN OVERHEAT', YEL]);
       font(17, true); c.textAlign = 'center';
@@ -221,10 +216,7 @@ export class HUD {
       c.fillStyle = 'rgba(255,255,255,0.12)'; c.fillRect(px, py, pw, 9 * u);
       c.fillStyle = hpF > 0.5 ? GRN : hpF > 0.25 ? YEL : RED; c.fillRect(px, py, pw * clamp(hpF, 0, 1), 9 * u);
       font(10, true); c.textAlign = 'left';
-      const parts = [['ENG', p.parts.engine], ['L-WING', p.parts.wingL], ['R-WING', p.parts.wingR], ['TAIL', p.parts.tail]];
-      let x = px;
-      for (const [n, v] of parts) { c.fillStyle = v > 0.7 ? 'rgba(125,255,176,0.8)' : v > 0.35 ? YEL : RED; c.fillText(n, x, py + 20 * u); x += c.measureText(n).width + 10 * u; }
-      if (p.burn > 0 && blink) { c.fillStyle = RED; c.fillText('FIRE', x, py + 20 * u); }
+      if (hpF < 0.25 && blink) { c.fillStyle = RED; c.fillText('CRITICAL DAMAGE', px, py + 20 * u); }
       c.textAlign = 'right'; c.fillStyle = '#cfe'; c.fillText(`HULL ${Math.max(0, Math.round(hpF * 100))}%`, px + pw, py + 20 * u);
       // gun
       const gy = py + 36 * u;
@@ -247,11 +239,17 @@ export class HUD {
       font(12, true); c.textAlign = 'right'; c.fillStyle = p.flares > 0 ? '#e8fff2' : RED; c.fillText(`FLR ${g.cheats.ammo ? '∞' : p.flares}`, px + pw, gy + 4 * u);
       if (g.boostMode) { // afterburner fuel
         const bx = px, by = py - 22 * u;
-        font(10, true); c.textAlign = 'left'; c.fillStyle = g.boostLock ? RED : '#ffb229'; c.fillText(g.boostLock ? 'BOOST RECHARGING' : 'BOOST', bx, by - 7 * u);
+        font(10, true); c.textAlign = 'left'; c.fillStyle = g.boostLock ? RED : '#ffb229'; c.fillText(g.boostLock ? 'AFTERBURNER RECHARGING' : 'AFTERBURNER', bx, by - 7 * u);
         c.fillStyle = 'rgba(255,255,255,0.14)'; c.fillRect(bx, by, pw, 6 * u);
         c.fillStyle = g.boostLock ? RED : '#ffb229'; c.fillRect(bx, by, pw * g.boost, 6 * u);
       }
 
+      // ---- first flights: where to swipe to look around
+      if (touch && g.time > 1.5 && g.time < 8 && g.save.s.stats.sorties <= 4 && !g.look.yaw) {
+        c.globalAlpha = clamp(Math.min(g.time - 1.5, 8 - g.time), 0, 1) * 0.85;
+        font(13, true); c.textAlign = 'center'; c.fillStyle = '#e8fff2'; c.fillText('◀  SWIPE HERE TO LOOK AROUND  ▶', W * 0.78, H * 0.56);
+        c.globalAlpha = 1;
+      }
       // ---- radar (top right)
       this.radar(c, g, W - 86 * u - (touch ? 0 : 0), 96 * u, 68 * u, u, tgt);
     }

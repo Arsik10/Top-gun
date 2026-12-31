@@ -1,7 +1,7 @@
 // Paints a texture atlas for one aircraft in one colour scheme: camouflage, panel lines that follow the real
 // planform (flaps, slats, rudders), hatches, vents, heat stains and wear. RGB = paint, A = surface height.
 import * as THREE from 'three';
-import { AF } from './airframes.js';
+import { AF, wingLayout, rudderLayout } from './airframes.js';
 import { REG } from './jetbuild.js';
 
 const css = (h, a = 1) => `rgba(${(h >> 16) & 255},${(h >> 8) & 255},${h & 255},${a})`;
@@ -51,8 +51,8 @@ export function paintSkin(id, [c1, c2, c3], pat, size) {
   const W = reg(REG.wing, 0, 1, 0, L, hs / 0.97);
   within(W, () => {
     base(W, true); if (pat === 'camo' || pat === 'splinter') void 0;
-    const S = st.map((r) => [r[0], r[1], r[2]]), delta = !a.stab, root = a.wing.find((r, i) => i && a.wing[i - 1][2] - r[2] > 0.6) || a.wing[Math.min(1, a.wing.length - 1)], x0 = a.swing ? st[0][0] : Math.max(root[0], bodyHalf(a) * 0.9);
-    const P = surface(W, S, { x0, slat: 1, spars: [0.28, 0.42, 0.58], hinge: delta ? 0.82 : 0.74, flaps: delta ? [[0.03, 0.42, 0.85], [0.45, 0.93, 0.85]] : [[0.03, 0.46, 0.76], [0.5, 0.9, 0.78]] });
+    const S = st.map((r) => [r[0], r[1], r[2]]), delta = !a.stab, WL = wingLayout(id), x0 = WL.x0;
+    const P = surface(W, S, { x0, slat: 1, spars: [0.28, 0.42, 0.58], hinge: delta ? 0.82 : 0.74, flaps: WL.list.map((f) => [(f.a - x0) / (WL.x1 - x0), (f.b - x0) / (WL.x1 - x0), f.f]) });
     if (pat !== 'display') { const x1 = S[S.length - 1][0]; g.fillStyle = css(c3, pat === 'lowvis' ? 0.55 : 0.9); g.beginPath(); for (const [x, f] of [[x1 * 0.9, 0], [x1 * 0.95, 0], [x1 * 0.95, 1], [x1 * 0.9, 1]]) { const p = P(x, f); g.lineTo(p[0] * W.kx, p[1] * W.ky); } g.fill(); } // tip band
     line(W, [[a.wing[0][1], a.wing[0][0]], ...a.wing.slice(1, 3).map((r) => [(r[1] + r[2]) / 2, r[0] + 0.12])], 1, 0.2, 130); wear(W, 230);
   });
@@ -78,9 +78,9 @@ export function paintSkin(id, [c1, c2, c3], pat, size) {
     within(Q, () => { base(Q, false); g.fillStyle = css(pat === 'display' ? c1 : under, 0.95); g.fillRect(n0 * Q.kx, 0.56 * Q.ky, Q.w, Q.h); let s = n0; line(Q, [[n0 + 0.16, 0], [n0 + 0.16, 1]], 1.6, 0.5, 60); while (s < n1) { s += rr(0.6, 1.2) * (big ? 2 : 1); line(Q, [[s, 0], [s, 1]], 1.2, 0.42, 85); rivets(Q, s + 0.05, 0, s + 0.05, 1); } for (const v of [0.16, 0.4, 0.62, 0.84]) line(Q, [[n0 + 0.2, v], [n1, v]], 1, 0.34, 100); for (let i = 0; i < 16; i++) hatch(Q, rr(n0 + 0.3, n1 - 0.8), rr(0.05, 0.9), rr(0.2, 0.6), rr(0.05, 0.13));
       if (nz && nz.kind !== 'fan' && a.nac[0].x && n1 > nz.s0 - 1) { const gr = g.createLinearGradient((n1 - 2.6) * Q.kx, 0, n1 * Q.kx, 0); gr.addColorStop(0, 'rgba(70,62,60,0)'); gr.addColorStop(0.55, 'rgba(92,84,86,0.5)'); gr.addColorStop(1, 'rgba(58,48,46,0.88)'); g.fillStyle = gr; g.fillRect((n1 - 2.6) * Q.kx, 0, 2.7 * Q.kx, Q.h); } wear(Q, 120); }); }
   // --- fins and tailplanes / canards
-  const fin = (list, u, w, o) => { if (!list) return; const s0 = Math.min(...list.map((r) => r[1])), s1 = Math.max(...list.map((r) => r[2])), H = list[list.length - 1][0], Q = reg(REG.fin, u, w, s0, s1, H / 0.96), y = o.flip ? (x) => H * 1.02 - x : (x) => x + H * 0.02; within(Q, () => { base(Q, true, o.flip && pat !== 'display'); const P = surface(Q, list.map((r) => [r[0], r[1], r[2]]), { x0: list[0][0], y, spars: o.flip ? [0.3, 0.5] : [0.45], hinge: 0.7, flaps: o.hinge ? [[0.1, 0.82, 0.72]] : [] });
+  const fin = (list, u, w, o) => { if (!list) return; const s0 = Math.min(...list.map((r) => r[1])), s1 = Math.max(...list.map((r) => r[2])), H = list[list.length - 1][0], Q = reg(REG.fin, u, w, s0, s1, H / 0.96), y = o.flip ? (x) => H * 1.02 - x : (x) => x + H * 0.02; within(Q, () => { base(Q, true, o.flip && pat !== 'display'); const P = surface(Q, list.map((r) => [r[0], r[1], r[2]]), { x0: list[0][0], y, spars: o.flip ? [0.3, 0.5] : [0.45], hinge: 0.7, flaps: o.hinge ? [[o.hinge.a / H, o.hinge.b / H, o.hinge.f]] : [] });
       if (o.flip) { const cap = (f0, f1, col, al) => { g.fillStyle = css(col, al); g.beginPath(); for (const [x, f] of [[f0, 0], [f1, 0], [f1, 1], [f0, 1]]) { const p = P(H * x, f); g.lineTo(p[0] * Q.kx, p[1] * Q.ky); } g.fill(); }; cap(0.84, 1.02, c3, 0.95); if (pat !== 'lowvis') cap(0.77, 0.8, c3, 0.9); line(Q, [P(H * 0.84, 0), P(H * 0.84, 1)], 1.4, 0.5, 60); if (a.windows) cap(0, 1.02, c3, 0.9); } wear(Q, 60); }); };
-  if (a.fins) fin(a.fins[0].st, 0, 0.5, { flip: 1, hinge: a.fins[0].cant < 40 && !(id === 'spectre' || id === 'seraph') }); fin(a.stab, 0.5, 0.25, {}); fin(a.can, 0.75, 0.25, {});
+  if (a.fins) fin(a.fins[0].st, 0, 0.5, { flip: 1, hinge: rudderLayout(id) }); fin(a.stab, 0.5, 0.25, {}); fin(a.can, 0.75, 0.25, {});
   // pack paint + height into one texture
   const px = g.getImageData(0, 0, N, N), hp = h.getImageData(0, 0, N, N).data, d = px.data; for (let i = 3; i < d.length; i += 4) d[i] = hp[i - 3];
   const flip = new Uint8Array(d.length), row = N * 4; for (let y = 0; y < N; y++) flip.set(d.subarray((N - 1 - y) * row, (N - y) * row), y * row);
@@ -88,4 +88,3 @@ export function paintSkin(id, [c1, c2, c3], pat, size) {
   LRU.set(key, t); while (LRU.size > 12) { const [k, o] = LRU.entries().next().value; o.dispose(); LRU.delete(k); }
   return t;
 }
-function bodyHalf(a) { const m = a.body.map((b) => b[2]); return Math.max(...m); }

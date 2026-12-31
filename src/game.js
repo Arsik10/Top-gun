@@ -93,12 +93,10 @@ export class Game {
     this.feed = []; this.radioMsg = null; this.shake = 0; this.hitMarker = 0; this.flash = 0;
     this.kills = 0; this.groundKills = 0; this.dmgTaken = 0; this.wave = 0;
     this.samCeiling = null; this.aiMinAlt = 230; this.playerThreat = 1;
-    this.ctlMode = this.settings.controls || 'easy';        // easy | assist | manual
-    this.assist = this.ctlMode !== 'manual';
-    this.aimCone = this.ctlMode === 'easy' ? 0.13 : 0.06; // angular radius of the gun circle
+    this.aimCone = 0.13; // angular radius of the gun circle
     this.inCircle = false;
-    this.boostMode = (this.settings.speed || 'boost') === 'boost'; // boost/brake vs manual throttle
-    this.retarget = 0; this.zoom = 0; this.kick = 0; this.boost = 1; this.boostLock = false;
+    this.boostMode = (this.settings.speed || 'boost') === 'boost'; // afterburner button and brake, or a manual throttle
+    this.retarget = 0; this.zoom = 0; this.kick = 0; this.sway = new V(); this.look = { yaw: 0, pitch: 0, hold: 0 }; this.boost = 1; this.boostLock = false;
     // campaign difficulty setting (battle modes / special ops carry their own)
     const cd = mission.campaign ? this.settings.difficulty || 'normal' : 'normal';
     this.skillMul = cd === 'easy' ? 0.6 : cd === 'hard' ? 1.3 : 1;
@@ -126,6 +124,7 @@ export class Game {
       mesh: buildJet(jet, { paint: js.paint, emblem: js.emblem, hi: true }), slots: makeSlots(jet, js.a, js.b), flares: jet.flares,
       trailColor: new THREE.Color(trail.c), speed: st.speed,
     });
+    p.arcade = true;
     this.player = p; this.aircraft.push(p);
     this.camQ.copy(p.quat);
     return p;
@@ -276,7 +275,7 @@ export class Game {
     f.aim = f.pos;
     this.flares.push(f);
     for (const m of this.missiles) {
-      if (m.target === ac && m.def.flareRes < 1 && Math.random() > m.def.flareRes + (m.owner === this.player && this.ctlMode === 'easy' ? 0.3 : 0)) m.target = f;
+      if (m.target === ac && m.def.flareRes < 1 && Math.random() > m.def.flareRes + (m.owner === this.player ? 0.3 : 0)) m.target = f;
     }
   }
   blast(pos, def, owner, team, direct) {
@@ -405,31 +404,25 @@ export class Game {
     p.target = c[(i + 1) % c.length];
     p.lockT = 0;
   }
-  applyInput(c) {
+  applyInput(c, dt) {
     const p = this.player;
     if (!p.alive || this.ended && !this.result.win) return;
-    const inp = p.input, as = this.ctlMode === 'assist';
-    p.easy = this.ctlMode === 'easy';
-    inp.pitch = c.pitch; inp.roll = c.roll; inp.yaw = p.easy ? c.yaw : clamp(c.yaw + (as ? c.roll * 0.45 : 0), -1, 1);
-    if (as && Math.abs(c.roll) < 0.08 && Math.abs(c.pitch) < 0.3 && p.up.y > 0) {
-      inp.roll = clamp(-Math.atan2(-p.right.y, p.up.y) * 1.3, -0.45, 0.45);
-    }
-    if (p.easy) { // keep the lock on whoever is closest to the gunsight
-      this.retarget -= 1 / 60;
-      if (this.retarget <= 0) {
-        this.retarget = 0.5;
-        const best = this.candidates()[0], cur = p.target;
-        if (best && best !== cur && cur && cur.alive) {
-          const a0 = p.fwd.angleTo(_a.subVectors(cur.aim, p.pos)), a1 = p.fwd.angleTo(_a.subVectors(best.aim, p.pos));
-          if (a0 > 0.6 && a1 < 0.35) { p.target = best; p.lockT = 0; }
-        }
+    const inp = p.input;
+    inp.pitch = c.pitch; inp.roll = c.roll; inp.yaw = c.yaw;
+    // keep the lock on whoever is closest to the gunsight
+    this.retarget -= dt;
+    if (this.retarget <= 0) {
+      this.retarget = 0.5;
+      const best = this.candidates()[0], cur = p.target;
+      if (best && best !== cur && cur && cur.alive) {
+        const a0 = p.fwd.angleTo(_a.subVectors(cur.aim, p.pos)), a1 = p.fwd.angleTo(_a.subVectors(best.aim, p.pos));
+        if (a0 > 0.6 && a1 < 0.35) { p.target = best; p.lockT = 0; }
       }
     }
     inp.throttle = c.throttle; inp.ab = c.ab; inp.brake = c.brake; inp.gun = c.gun;
     p.boostMode = this.boostMode;
     if (this.boostMode) {
-      // boost-and-brake speed control: the jet settles at cruise speed, BOOST burns afterburner fuel, BRAKE slows down
-      const dt = 1 / 60;
+      // the jet settles at cruise speed by itself, AFTERBURNER burns a recharging fuel bar, BRAKE slows down
       if (this.boost <= 0.01) this.boostLock = true; else if (this.boost > 0.25) this.boostLock = false;
       const on = c.boost && !this.boostLock && !c.brake;
       this.boost = clamp(this.boost + (on ? -dt / 7 : dt / 11), 0, 1);
@@ -490,7 +483,7 @@ export class Game {
 
   update(dt, ctl) {
     this.time += dt;
-    this.applyInput(ctl);
+    this.applyInput(ctl, dt);
     for (const a of this.aircraft) { a.incoming = 0; a.threat = null; }
     for (const m of this.missiles) {
       const t = m.target;
@@ -513,7 +506,7 @@ export class Game {
     if (this.aircraft.some((a) => a.removed && !a.isPlayer)) this.aircraft = this.aircraft.filter((a) => !a.removed || a.isPlayer);
     this.fx.update(dt);
     this.updateMission(dt);
-    this.updateCamera(dt);
+    this.updateCamera(dt, ctl);
     this.world.update(this.camera.position, dt, this.player);
     this.fx.drawBullets(this.bullets);
 
@@ -528,17 +521,26 @@ export class Game {
     if (p.alive) sfx.engineSet(p.throttle, p.ab, p.speed / p.stats.maxSpeed); else sfx.engineSet(0, false, 0);
   }
 
-  updateCamera(dt) {
-    const p = this.player, cam = this.camera;
+  updateCamera(dt, ctl) {
+    const p = this.player, cam = this.camera, lk = this.look;
+    // chase camera: follows where the jet is going, not its bank, so the horizon stays readable while the jet rolls and flips
     if (p.alive) {
-      if (p.easy && this.camMode === 0 && p.up.y > 0.25 && Math.abs(p.fwd.y) < 0.85) {
-        // horizon-stable chase camera: follow heading and pitch, lean only a little into turns
-        _m.lookAt(_c.set(0, 0, 0), p.fwd, _b.set(0, 1, 0));
-        _q2.setFromRotationMatrix(_m);
-        _q2.multiply(_q.setFromAxisAngle(_a.set(0, 0, 1), -Math.atan2(-p.right.y, p.up.y) * 0.3));
-        this.camQ.slerp(_q2, 1 - Math.exp(-dt * 4));
-      } else this.camQ.slerp(p.quat, this.camMode === 1 ? 1 : 1 - Math.exp(-dt * 6));
+      if (this.camMode === 1) this.camQ.copy(p.quat);
+      else {
+        _q2.copy(p.path).multiply(_q.setFromAxisAngle(_a.set(0, 0, 1), -Math.sin(p.bank) * 0.16));
+        this.camQ.slerp(_q2, 1 - Math.exp(-dt * 4.6));
+      }
     }
+    // free look: drag the right side of the screen (V or middle mouse on PC, right stick on a gamepad) to swing the view around the jet
+    if (ctl && p.alive) {
+      if (ctl.looking) { lk.yaw += ctl.lookX; lk.pitch += ctl.lookY; lk.hold = 0.3; }
+      else if (ctl.padLook) { const f = Math.min(1, dt * 7); lk.yaw += (ctl.padLook[0] - lk.yaw) * f; lk.pitch += (ctl.padLook[1] - lk.pitch) * f; lk.hold = 0; }
+      else if ((lk.hold -= dt) <= 0) { const f = Math.exp(-dt * 5.5); lk.yaw *= f; lk.pitch *= f; }
+      lk.yaw = clamp(lk.yaw, -Math.PI, Math.PI); lk.pitch = clamp(lk.pitch, -1.25, 1.25);
+    }
+    const free = Math.abs(lk.yaw) + Math.abs(lk.pitch) > 0.002;
+    _q2.copy(this.camQ);
+    if (free) _q2.multiply(_q.setFromAxisAngle(_a.set(0, 1, 0), -lk.yaw)).multiply(_q.setFromAxisAngle(_a.set(1, 0, 0), lk.pitch));
     if (this.camMode === 1 && p.alive) {
       cam.position.copy(p.pos).addScaledVector(p.up, 1.3).addScaledVector(p.fwd, -p.half * 0.45 + 2);
       p.mesh.visible = false;
@@ -546,12 +548,15 @@ export class Game {
       p.mesh.visible = !p.removed;
       const s = p.half / 7;
       const zm = this.zoom;
-      // on boost the jet surges ahead and the lens widens; both ease in and out
+      // on afterburner the jet surges ahead and the lens widens; both ease in and out
       this.kick += ((p.ab ? 1 : 0) - this.kick) * Math.min(1, dt * (p.ab ? 2.6 : 1.6));
-      _a.set(0, (4.2 + 1.8 * zm) * s, (17.5 - 2 * zm) * s + this.kick * 5.5).applyQuaternion(this.camQ);
+      // the jet slides across the frame toward its turn
+      this.sway.lerp(_a.set(p.cr * 2.1, p.cp * 0.9, 0).multiplyScalar(p.alive ? 1 - 0.75 * zm : 0), 1 - Math.exp(-dt * 3));
+      const lv = free ? Math.max(0, 1 - Math.abs(lk.yaw) - Math.abs(lk.pitch)) : 1;
+      _a.set(-this.sway.x * s * lv, (3.7 + 1.8 * zm - this.sway.y * lv) * s, (17.5 - 2 * zm) * s + this.kick * 5.5).applyQuaternion(_q2);
       cam.position.copy(p.pos).add(_a);
     }
-    cam.quaternion.copy(this.camQ);
+    cam.quaternion.copy(_q2);
     if (this.shake > 0) {
       cam.position.x += (Math.random() - 0.5) * this.shake; cam.position.y += (Math.random() - 0.5) * this.shake;
       _q.setFromAxisAngle(NEG_Z, (Math.random() - 0.5) * 0.01 * this.shake); cam.quaternion.multiply(_q);
@@ -561,8 +566,8 @@ export class Game {
     // gun close-up: the camera pushes in when a target is inside gun range, and tighter still while firing
     let zt = 0;
     const tg = p.target;
-    if (p.alive && this.assist && p.input.gun) zt = 1; // trigger held: close-up gun view
-    else if (p.alive && this.assist && tg && tg.alive && tg.isAircraft) {
+    if (p.alive && p.input.gun) zt = 1; // trigger held: close-up gun view
+    else if (p.alive && tg && tg.alive && tg.isAircraft) {
       const d = _b.subVectors(tg.aim, p.pos).length();
       if (d < 1700 && p.fwd.angleTo(_b) < 0.5) zt = 0.35;
     }
