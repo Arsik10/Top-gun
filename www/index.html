@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Sky Talon</title>
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="gl"></canvas>
+<canvas id="hud"></canvas>
+
+<div id="touch">
+  <div id="stickZone"></div>
+  <div id="stickBase"></div><div id="stickKnob"></div>
+  <div id="thr"><div id="thrFill"></div><span class="abm">A/B</span><span class="thl">THR</span></div>
+  <div class="tb gun" data-btn="gun">GUN</div>
+  <div class="tb fire" data-btn="fire">MISSILE</div>
+  <div class="tb flare" data-btn="flare">FLARE</div>
+  <div class="tb tgt" data-btn="tgt">TARGET</div>
+  <div class="tb wpn" data-btn="wpn">WEAPON</div>
+  <div class="tb brk" data-btn="brake">BRAKE</div>
+  <div class="tb boost" data-btn="boost">BOOST</div>
+</div>
+<div id="pauseBtn" data-btn="pause">II</div>
+
+<div id="ui"></div>
+<div id="toast"></div>
+<div id="rotate"><div>↻<br>Rotate your device to landscape</div></div>
+<script src="models.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
