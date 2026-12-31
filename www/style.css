@@ -134,7 +134,7 @@ p { color: #c3cfd8; line-height: 1.45; margin: 0.4em 0 0.8em; }
 .tb.fire { --s: clamp(58px, 18vh, 100px); right: calc(29vh + 72px); bottom: 4vh; border-color: rgba(255, 90, 74, 0.9); background: rgba(90, 20, 14, 0.4); font-size: clamp(10px, 2.1vh, 14px); }
 .tb.flare { right: calc(31vh + 84px); bottom: 25vh; }
 .tb.tgt { right: calc(8vh + 56px); bottom: 28vh; }
-.tb.wpn { right: calc(50vh + 110px); bottom: 4vh; --s: clamp(40px, 11vh, 66px); }
+.tb.wpn { right: calc(50vh + 108px); bottom: 4vh; --s: clamp(42px, 12vh, 70px); letter-spacing: 0; }
 .tb.brk { right: calc(48vh + 104px); bottom: 18vh; --s: clamp(40px, 11vh, 66px); }
 .tb.boost { display: none; right: max(1.5vh, env(safe-area-inset-right)); bottom: 26vh; --s: clamp(54px, 16vh, 94px); border-color: rgba(255, 178, 41, 0.9); color: #ffb229; line-height: 1.15; text-align: center; }
 body.easy .tb.boost { display: flex; }
