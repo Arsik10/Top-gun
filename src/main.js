@@ -11,10 +11,8 @@ import { sfx } from './audio.js';
 import { AIPilot } from './ai.js';
 import { canyonCenter } from './world.js';
 import { loadModels } from './glb.js';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { gfx, setGfx, filmExposure } from './gfx.js';
+import { Post } from './post.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CAMPAIGN, buildMode, buildSpecial } from './missions.js';
 
@@ -33,11 +31,11 @@ class Hangar {
     g.strokeStyle = '#263240'; g.lineWidth = 3; g.strokeRect(0, 0, 256, 256);
     g.strokeStyle = '#3a4a2a'; g.lineWidth = 6; g.beginPath(); g.moveTo(128, 0); g.lineTo(128, 60); g.moveTo(128, 196); g.lineTo(128, 256); g.stroke();
     const tex = new THREE.CanvasTexture(cv); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(24, 24);
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(360, 360).rotateX(-Math.PI / 2), new THREE.MeshPhongMaterial({ map: tex, shininess: 50, specular: 0x334455 }));
-    s.add(floor);
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(360, 360).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: tex, color: 0x8d97a3, roughness: 0.5, metalness: 0.3, envMapIntensity: 0.35, transparent: true, opacity: 0.74 }));
+    floor.receiveShadow = true; s.add(floor);
     const gl = document.createElement('canvas'); gl.width = gl.height = 128;
     const g2 = gl.getContext('2d'); const gr = g2.createRadialGradient(64, 64, 0, 64, 64, 64);
-    gr.addColorStop(0, 'rgba(120,170,220,0.55)'); gr.addColorStop(1, 'rgba(120,170,220,0)'); g2.fillStyle = gr; g2.fillRect(0, 0, 128, 128);
+    gr.addColorStop(0, 'rgba(120,170,220,0.30)'); gr.addColorStop(1, 'rgba(120,170,220,0)'); g2.fillStyle = gr; g2.fillRect(0, 0, 128, 128);
     const glow = new THREE.Mesh(new THREE.PlaneGeometry(60, 60).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(gl), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
     glow.position.y = 0.05; s.add(glow);
     const sh = document.createElement('canvas'); sh.width = sh.height = 128;
@@ -52,23 +50,32 @@ class Hangar {
       const lamp = new THREE.Mesh(new THREE.BoxGeometry(10, 0.8, 1), new THREE.MeshBasicMaterial({ color: 0xbfe3ff })); lamp.position.set(i * 24 + 12, 36, -68.5); s.add(lamp);
     }
     s.add(new THREE.HemisphereLight(0xcfe4ff, 0x1a222c, 0.75));
-    const d1 = new THREE.DirectionalLight(0xffffff, 1.7); d1.position.set(10, 16, 14); s.add(d1);
+    const d1 = new THREE.DirectionalLight(0xffffff, 1.7); d1.position.set(10, 22, 12); s.add(d1);
+    d1.castShadow = true; d1.shadow.mapSize.setScalar(1024); d1.shadow.bias = -0.0004; d1.shadow.normalBias = 0.04; d1.shadow.radius = 4;
+    Object.assign(d1.shadow.camera, { left: -17, right: 17, top: 17, bottom: -17, near: 1, far: 70 });
     const d2 = new THREE.DirectionalLight(0xffb070, 0.9); d2.position.set(-14, 6, -10); s.add(d2);
     this.pivot = new THREE.Group(); s.add(this.pivot);
     this.pivot.add(this.shadow);
     this.rot = -0.7; this.drag = false; this.shift = 0; this.shiftT = 0; this.key = '';
     this.W = 1; this.H = 1;
   }
+  refresh() { if (this.cur) this.setJet(...this.cur); }
   setJet(jet, look) {
+    this.cur = [jet, look];
     const key = jet.id + JSON.stringify(look);
     if (key === this.key) return;
     this.key = key;
+    if (this.mirror) { this.pivot.remove(this.mirror); this.mirror = null; }
     if (this.mesh) { this.pivot.remove(this.mesh); if (!this.mesh.userData.real) this.mesh.traverse((o) => o.geometry && o.geometry.dispose()); }
     this.mesh = buildJet(jet, look);
     this.mesh.position.y = 2.6 + jet.shape.R;
     this.shadow.scale.set(jet.shape.wing.span * 2.6, 1, jet.shape.L * 1.25);
     for (const f of this.mesh.userData.flames) f.scale.set(0.45, 0.45, 0.6);
     this.pivot.add(this.mesh);
+    if (gfx.q >= 1) { // floor reflection: a mirrored copy under the semi-glossy floor
+      this.mirror = this.mesh.clone(true); this.mirror.scale.y = -1; this.mirror.position.y = -this.mesh.position.y;
+      this.mirror.traverse((o) => { o.castShadow = o.receiveShadow = false; }); this.pivot.add(this.mirror);
+    }
     this.L = jet.shape.L;
   }
   update(dt) {
@@ -88,9 +95,10 @@ class App {
     save.load();
     this.canvas = document.getElementById('gl');
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, powerPreference: ('ontouchstart' in window) ? 'default' : 'high-performance' });
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
-    this.composer = null;
+    this.renderer.toneMapping = THREE.CustomToneMapping; // film look defined in gfx.js
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.post = null; this.resScale = 1; this.slow = 0; this.quick = 0;
+    setGfx(save.s.settings);
     this.hud = new HUD(document.getElementById('hud'));
     this.input = new Input();
     this.input.bind(this.canvas, document.body);
@@ -129,22 +137,16 @@ class App {
     const s = save.s.settings;
     sfx.setEnabled(s.sound);
     // phones render at a reduced internal resolution: the biggest single saving in GPU load and heat
-    const cap = this.input.isTouch ? (s.quality >= 2 ? 1.75 : s.quality >= 1 ? 1.3 : 1) : (s.quality >= 1 ? 2 : 1.25);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, cap));
+    const cap = this.input.isTouch ? (s.quality >= 2 ? 1.4 : s.quality >= 1 ? 1.2 : 1) : (s.quality >= 1 ? 2 : 1.25);
+    this.baseRatio = Math.min(window.devicePixelRatio || 1, cap); this.resScale = 1;
+    this.renderer.setPixelRatio(this.baseRatio);
+    setGfx(s);
+    this.renderer.shadowMap.enabled = !!gfx.shadow;
     this.frameGap = 1000 / (s.fps || 30) - 2;
-    // High quality adds a bloom post-process (glowing afterburners, explosions, sun)
-    if (s.quality >= 2 && !this.composer) {
-      try {
-        const sz = this.renderer.getDrawingBufferSize(new THREE.Vector2());
-        const rt = new THREE.WebGLRenderTarget(sz.x, sz.y, { type: THREE.HalfFloatType, samples: 4 });
-        this.composer = new EffectComposer(this.renderer, rt);
-        this.renderPass = new RenderPass(this.hangar.scene, this.hangar.camera);
-        this.composer.addPass(this.renderPass);
-        this.bloom = new UnrealBloomPass(new THREE.Vector2(sz.x / 2, sz.y / 2), 0.28, 0.45, 1.15);
-        this.composer.addPass(this.bloom);
-        this.composer.addPass(new OutputPass());
-      } catch (e) { this.composer = null; }
-    } else if (s.quality < 2 && this.composer) { this.composer.dispose(); this.composer = null; }
+    if (gfx.post && !this.post) this.post = new Post(this.renderer);
+    else if (!gfx.post && this.post) { this.post.free(); this.post = null; }
+    this.hangar.key = ''; // rebuild the displayed jet with the current material options
+    this.hangar.refresh();
     this.resize();
     this.updateControlsVisibility();
   }
@@ -161,7 +163,7 @@ class App {
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
     this.renderer.setSize(w, h, false);
-    if (this.composer) { this.composer.setPixelRatio(this.renderer.getPixelRatio()); this.composer.setSize(w, h); }
+    if (this.post) this.post.setSize(w * this.renderer.getPixelRatio(), h * this.renderer.getPixelRatio());
     this.hud.resize(w, h);
     this.hangar.resize(w, h);
     if (this.game) this.game.resize(w, h);
@@ -222,20 +224,32 @@ class App {
     this.ui.showResult(r);
   }
 
-  draw(scene, camera) {
-    if (this.composer) { this.renderPass.scene = scene; this.renderPass.camera = camera; this.composer.render(); }
-    else this.renderer.render(scene, camera);
+  draw(scene, camera, game, dt) {
+    if (game) game.world.renderReflection(this.renderer, scene, camera);
+    if (this.post) this.post.render(scene, camera, game, dt);
+    else { this.renderer.toneMappingExposure = filmExposure(game && game.world.todId); this.renderer.render(scene, camera); }
+  }
+  // Lowers the internal resolution when the device cannot hold the target frame rate, raises it again when it can.
+  adapt(gap) {
+    if (this.lockRes) return;
+    const target = this.frameGap + 2;
+    this.slow = gap > target * 1.45 ? this.slow + 1 : Math.max(0, this.slow - 0.5);
+    this.quick = gap < target * 1.15 ? this.quick + 1 : 0;
+    let n = this.resScale;
+    if (this.slow > 24) n = Math.max(0.6, n - 0.13); else if (this.quick > 420 && n < 1) n = Math.min(1, n + 0.13);
+    if (n !== this.resScale) { this.resScale = n; this.slow = this.quick = 0; this.renderer.setPixelRatio(this.baseRatio * n); this.resize(); }
   }
 
   frame(t) {
     if (t - this.last < this.frameGap) return; // frame-rate cap (battery / heat)
+    if (this.state === 'play') this.adapt(t - this.last);
     const dt = Math.min(0.06, (t - this.last) / 1000) || 0.016;
     this.last = t;
     this.frames++; this.fpsT += dt;
     if (this.fpsT >= 1) { this.fps = this.frames / this.fpsT; this.frames = 0; this.fpsT = 0; }
     if (this.state === 'menu') {
       this.hangar.update(dt);
-      this.draw(this.hangar.scene, this.hangar.camera);
+      this.draw(this.hangar.scene, this.hangar.camera, null, dt);
       return;
     }
     const g = this.game;
@@ -244,14 +258,14 @@ class App {
       if (ctl.pause) { this.pause(); }
       else g.update(dt, ctl);
     }
-    this.draw(g.scene, g.camera);
+    this.draw(g.scene, g.camera, g, this.state === 'play' ? dt : 0);
     if (this.state === 'result') this.hud.clear(); else this.hud.draw(g, this.state === 'play' ? dt : 0, this.touchOn);
   }
 }
 
 window.addEventListener('DOMContentLoaded', async () => {
   try { await loadModels((id) => (JET_BY_ID[id] ? JET_BY_ID[id].shape.L : 0)); } catch (e) { /* procedural models only */ }
-  try { window.app = new App(); window.__dbg = { AIPilot, CAMPAIGN, buildMode, buildSpecial, save, canyonCenter }; }
+  try { window.app = new App(); window.__dbg = { gfx, AIPilot, CAMPAIGN, buildMode, buildSpecial, save, canyonCenter }; }
   catch (e) {
     document.body.insertAdjacentHTML('beforeend', `<div style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font:16px sans-serif;padding:24px;text-align:center;background:#0a1017">This device could not start the 3D renderer (WebGL).<br>${String(e && e.message || e)}</div>`);
     throw e;

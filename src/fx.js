@@ -1,14 +1,24 @@
 // Particles (smoke / fire), tracer rendering.
 import * as THREE from 'three';
+import { gfx, atmosU, ATMOS } from './gfx.js';
 
 const VERT = `
-attribute float size; attribute vec4 pcolor; varying vec4 vColor; uniform float scale;
-void main(){ vColor = pcolor; vec4 mv = modelViewMatrix * vec4(position,1.0);
+attribute float size, rot; attribute vec4 pcolor; varying vec4 vColor; varying vec3 vWPos; varying vec2 vR; uniform float scale;
+void main(){ vColor = pcolor; vWPos = position; vR = vec2(cos(rot), sin(rot)); vec4 mv = modelViewMatrix * vec4(position,1.0);
   gl_PointSize = min(512.0, size * scale / max(1.0,-mv.z)); gl_Position = projectionMatrix * mv; }`;
 const FRAG = `
-varying vec4 vColor; uniform sampler2D map; uniform float boost;
-void main(){ vec4 t = texture2D(map, gl_PointCoord); if (t.a < 0.01) discard;
-  gl_FragColor = vec4(pow(vColor.rgb, vec3(2.2)) * t.rgb * boost, vColor.a * t.a);
+varying vec4 vColor; varying vec3 vWPos; varying vec2 vR; uniform sampler2D map; uniform float boost; ${ATMOS}
+void main(){ vec2 q = gl_PointCoord - 0.5; vec4 t = texture2D(map, clamp(vec2(q.x*vR.x - q.y*vR.y, q.x*vR.y + q.y*vR.x) + 0.5, 0.0, 1.0)); if (t.a*vColor.a < 0.008) discard;
+  vec3 c = pow(vColor.rgb, vec3(2.2)) * t.rgb * boost;
+  #ifdef LIT // treat each puff as a small volume: round normal, self-shadowing, light leaking through thin edges
+    vec2 p = q*2.0*vec2(1.0,-1.0); vec3 n = normalize(vec3(p + (t.rg - 0.8)*1.4, sqrt(max(0.05, 1.0 - dot(p,p))))); vec3 S = normalize((viewMatrix*vec4(uSunDir,0.0)).xyz), V = normalize(vWPos - cameraPosition);
+    float d = dot(n, S)*0.5 + 0.5, thin = 1.0 - t.a, back = pow(max(dot(V, uSunDir), 0.0), 5.0);
+    c *= mix(skyLut(vec3(V.x,0.6,V.z))*0.8 + 0.06, uSunCol*1.35, d*d*(1.0-0.5*uHaze.z)); c += uSunCol*back*thin*(0.15 + c)*1.6;
+  #endif
+  #ifndef GLOW
+    vec4 ae = aerial(vWPos, cameraPosition); c = c*ae.a + ae.rgb;
+  #endif
+  gl_FragColor = vec4(c, vColor.a * t.a * smoothstep(9.0, 45.0, distance(vWPos, cameraPosition)));
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
@@ -40,8 +50,10 @@ class Particles {
     g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
     g.setAttribute('pcolor', new THREE.BufferAttribute(this.col, 4));
     g.setAttribute('size', new THREE.BufferAttribute(this.size, 1));
+    const rot = new Float32Array(max); for (let i = 0; i < max; i++) rot[i] = Math.random() * 6.283;
+    g.setAttribute('rot', new THREE.BufferAttribute(rot, 1));
     this.mat = new THREE.ShaderMaterial({
-      vertexShader: VERT, fragmentShader: FRAG, uniforms: { scale: { value: 600 }, map: { value: puffTexture() }, boost: { value: additive ? 2.6 : 1 } },
+      vertexShader: VERT, fragmentShader: FRAG, defines: additive ? { GLOW: '' } : gfx.smoke ? { LIT: '' } : {}, uniforms: { ...atmosU, scale: { value: 600 }, map: { value: puffTexture() }, boost: { value: additive ? 2.6 : 1 } },
       transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
     });
     this.points = new THREE.Points(g, this.mat);
@@ -89,7 +101,7 @@ export class FX {
     // tracers
     this.maxB = 700;
     const bg = new THREE.BoxGeometry(0.35, 0.35, 1).translate(0, 0, 0.5);
-    this.tracers = new THREE.InstancedMesh(bg, new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false, toneMapped: false }), this.maxB);
+    this.tracers = new THREE.InstancedMesh(bg, new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false, toneMapped: gfx.post }), this.maxB);
     this.tracers.frustumCulled = false; this.tracers.count = 0;
     this.tracers.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.tracers.setColorAt(0, new THREE.Color(1, 1, 1));
@@ -117,6 +129,7 @@ export class FX {
   }
 
   explosion(p, size = 1) {
+    if (gfx.smoke) for (let i = 0; i < 7; i++) this.smoke.emit(p.x + rnd(6 * size), p.y + rnd(6 * size), p.z + rnd(6 * size), rnd(9 * size), 5 + rnd(6), rnd(9 * size), 5 + Math.random() * 3, 34 * size, 120 * size, 0.30, 0.28, 0.27, 0.55, 0.9, -1.5);
     const n = Math.round((this.q >= 1 ? 16 : 9) * Math.min(2, size));
     for (let i = 0; i < n; i++) {
       const sp = 22 * size;

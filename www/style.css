@@ -157,3 +157,6 @@ body.easy .tb.tgt { right: calc(18vh + 20px); }
 }
 
 .story { border-left: 3px solid var(--amber); padding: 0.3em 0.8em; font-style: italic; color: #e6d9b8; background: rgba(255, 178, 41, 0.07); }
+.set.fx { display: block; }
+.fxs { display: flex; flex-wrap: wrap; gap: 0.35em; margin-top: 0.6em; }
+.fxs .chip { font-size: 0.74em; padding: 0.42em 0.75em; }

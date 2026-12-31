@@ -67,7 +67,7 @@ class Bullets {
         if (!dead && ny < 3200) {
           const nx = px + sx, nz = pz + sz, h = g.world.heightAt(nx, nz);
           if (ny < h) { _a.set(nx, h, nz); g.fx.dust(_a); dead = true; }
-          else if (g.world.map.water && ny < 0) { _a.set(nx, 0, nz); if (Math.random() < 0.4) g.fx.splash(_a); dead = true; }
+          else if (g.world.map.water && ny < 0) { _a.set(nx, 0, nz); g.world.addRipple(nx, nz, 3.5, 0.35); if (Math.random() < 0.4) g.fx.splash(_a); dead = true; }
         }
       }
       if (dead) this.kill(i);
@@ -82,7 +82,7 @@ export class Game {
     this.settings = save.s.settings; this.cheats = save.s.cheats;
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 2, 60000);
-    this.world = new World(this.scene, mission.map, mission.tod, mission.seed || 7, this.settings.quality);
+    this.world = new World(this.scene, mission.map, mission.tod, mission.seed || 7, this.settings.quality, renderer);
     if (renderer) this.world.makeEnvironment(renderer);
     this.fx = new FX(this.scene, this.settings.quality);
     this.aircraft = []; this.grounds = []; this.missiles = []; this.bombs = []; this.flares = []; this.smokers = [];
@@ -361,7 +361,7 @@ export class Game {
       const h = this.world.surfaceAt(b.pos.x, b.pos.z);
       if (hit || b.pos.y <= h) {
         if (b.pos.y < h) b.pos.y = h + 1;
-        this.boom(b.pos, 2.4);
+        this.boom(b.pos, 2.4); this.world.addRipple(b.pos.x, b.pos.z, 22, 1.1);
         if (hit) { hit.damage(b.def.dmg, b.owner); if (b.owner === this.player) { this.hitMarker = 0.3; sfx.hitMarker(); } }
         this.blast(b.pos, b.def, b.owner, b.team, hit);
         b.dead = true; this.scene.remove(b.mesh);
@@ -512,7 +512,7 @@ export class Game {
     this.fx.update(dt);
     this.updateMission(dt);
     this.updateCamera(dt);
-    this.world.update(this.camera.position, dt);
+    this.world.update(this.camera.position, dt, this.player);
     this.fx.drawBullets(this.bullets);
 
     for (const f of this.feed) f.t -= dt;

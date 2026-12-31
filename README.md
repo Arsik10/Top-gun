@@ -88,6 +88,17 @@ The built-in aircraft are generated procedurally. To use real 3D models instead,
 The game centres and scales each model automatically; aircraft without a model keep the built-in shape.
 Details and requirements are in `assets/models/README.md`.
 
+## Graphics
+
+Settings → *Graphics* picks a preset (Low / Medium / High); *Effects* switches each technique on its own:
+procedural noise, normal & roughness maps, parallax occlusion, clearcoat flake paint, planar reflections, soft
+shadows, ambient occlusion, leaf translucency, ripple simulation, volumetric smoke, volumetric clouds, god rays,
+heat haze, per-object motion blur, bloom and colour grade. The sky is computed from Rayleigh/Mie scattering for
+each time of day and also lights the aircraft (HDRI-style).
+
+Phones default to Medium at 30 fps. The game lowers its internal resolution by itself when a device cannot keep
+up. If a phone still runs hot, choose Low.
+
 ## Build from source
 
 ```bash
@@ -118,7 +129,9 @@ src/        game source (ES modules, three.js)
   entities.js  flight model, damage model, weapons
   ai.js        AI pilots
   game.js      battle runtime (projectiles, mission flow, camera)
-  world.js     procedural terrain, sky, clouds
+  world.js     procedural terrain, water, trees, sky, clouds
+  gfx.js       effect switches, atmosphere, baked textures, material patches
+  post.js      off-screen pipeline (volumetric clouds, god rays, AO, motion blur, grade)
   models.js    procedural aircraft and ground units
   glb.js       optional imported 3D aircraft models
   hud.js / ui.js / input.js / audio.js / fx.js / save.js / main.js

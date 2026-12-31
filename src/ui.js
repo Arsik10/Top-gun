@@ -3,6 +3,7 @@ import { save } from './save.js';
 import { JETS, JET_BY_ID, UPGRADES, MAX_UPGRADE, upgradeCost, statBars, WEAPONS, SLOT_A_WEAPONS, SLOT_B_WEAPONS, PAINTS, TRAILS, EMBLEMS, HANGAR_FOR_TIER, DIFFICULTIES, xpForLevel, MAX_LEVEL, GAME_TITLE } from './data.js';
 import { CAMPAIGN, CHAPTERS, SPECIAL, MODES, buildMode, buildSpecial } from './missions.js';
 import { MAPS } from './world.js';
+import { EFFECTS, resolveFx } from './gfx.js';
 import { sfx } from './audio.js';
 
 const $ = (s) => document.querySelector(s);
@@ -237,7 +238,9 @@ export class UI {
       ${ch('sens', 'Stick sensitivity', 'Touch stick and mouse response.', [[0.7, 'Low'], [1, 'Normal'], [1.3, 'High']])}
       ${ch('touch', 'Touch controls', 'On-screen stick and buttons.', [['auto', 'Auto'], ['on', 'On'], ['off', 'Off']])}
       ${ch('fps', 'Frame rate', '30 keeps the device cool and saves battery. 60 is smoother but runs hotter.', [[30, '30 fps'], [45, '45 fps'], [60, '60 fps']])}
-      ${ch('quality', 'Graphics', 'High adds bloom and anti-aliased post-processing. Low is the coolest-running option on phones.', [[2, 'High'], [1, 'Medium'], [0, 'Low']])}
+      ${ch('quality', 'Graphics', 'High adds volumetric clouds, god rays, reflections and motion blur. Low is the coolest-running option on phones.', [[2, 'High'], [1, 'Medium'], [0, 'Low']])}
+      <div class="set fx"><div><b>Effects</b><span>The Graphics level picks a set. Switch any of them yourself; ground and paint effects apply from the next mission. Fewer effects run cooler.</span></div>
+        <div class="fxs">${EFFECTS.map((e) => `<button class="chip ${resolveFx(s)[e.id] ? 'sel' : ''}" data-act="fx:${e.id}" title="${e.desc}">${e.name}</button>`).join('')}${s.fx && Object.keys(s.fx).length ? '<button class="chip" data-act="fx:reset">↺ Reset</button>' : ''}</div></div>
       ${tg('sound', 'Sound', 'Engine, weapons and warnings.')}
       <div class="set"><div><b>Controls (PC)</b><span>W/S pitch · A/D turn (roll in Assisted/Manual) · Q/E rudder · Shift/Ctrl throttle (hold Shift at 100% = afterburner) · Space gun · F fire weapon · R switch weapon · T target · G flares · B airbrake · C camera · Esc pause</span></div></div>
       <div class="set"><div><b>Reset progress</b><span>Erase all progress and purchases.</span></div><button class="btn sm red" data-act="reset">RESET</button></div>
@@ -308,6 +311,12 @@ export class UI {
   }
   on_toggle(k) { sfx.click(); save.s.settings[k] = !save.s.settings[k]; save.store(); this.app.applySettings(); this.render(); }
   on_setv(k, v) { sfx.click(); save.s.settings[k] = isNaN(+v) ? v : +v; save.store(); this.app.applySettings(); this.render(); }
+  on_fx(id) {
+    sfx.click(); const s = save.s.settings;
+    if (id === 'reset') s.fx = {};
+    else { const on = resolveFx(s)[id]; s.fx = { ...(s.fx || {}), [id]: !on }; const e = EFFECTS.find((x) => x.id === id); if (s.fx[id] === (s.quality >= e.min)) delete s.fx[id]; this.toast(`${e.name}: ${on ? 'off' : 'on'} — ${e.desc}`); }
+    save.store(); this.app.applySettings(); this.render();
+  }
   on_reset() {
     if (this._confirm) { save.reset(); this._confirm = false; this.jet = save.s.current; this.app.applySettings(); this.toast('Progress reset'); this.go('main'); }
     else { this._confirm = true; this.toast('Tap RESET again to confirm', true); setTimeout(() => (this._confirm = false), 3000); }

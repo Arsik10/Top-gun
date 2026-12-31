@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { PAINTS } from './data.js';
 import { instanceModel } from './glb.js';
+import { gfx, patchAtmos, skinTexture, atmosU } from './gfx.js';
 
 const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
@@ -103,12 +104,60 @@ function mat(hex, shiny = 30) {
   if (!MATS[k]) {
     // shiny: 5 = matte concrete, 30 = painted airframe, 50+ = bare metal
     const rough = shiny <= 5 ? 0.95 : shiny >= 50 ? 0.32 : 0.5, metal = shiny <= 5 ? 0 : shiny >= 50 ? 0.85 : 0.45;
-    MATS[k] = new THREE.MeshStandardMaterial({ color: hex, roughness: rough, metalness: metal, side: THREE.DoubleSide });
+    MATS[k] = patchAtmos(new THREE.MeshStandardMaterial({ color: hex, roughness: rough, metalness: metal, side: THREE.DoubleSide }));
   }
   return MATS[k];
 }
-const canopyMat = new THREE.MeshStandardMaterial({ color: 0x0a1016, roughness: 0.06, metalness: 1 });
-const flameMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 1.7, 0.7), transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+
+// Painted skin: triplanar panel lines + rivets, grime streaks, and metal flake under a clear lacquer.
+const GLOSSY = new Set([0x1d3f8a, 0xc41e24, 0xa32a2a, 0xd4af37, 0xcfd6dc, 0x5a3f8f, 0x3d79c4]); // display and show paints
+export function skinMat(hex) {
+  const lvl = (gfx.maps ? 'm' : '') + (gfx.paint ? 'p' : '') + (gfx.q >= 2 ? 'h' : ''), k = 'skin' + hex + lvl;
+  if (MATS[k]) return MATS[k];
+  const gloss = GLOSSY.has(hex), phys = gfx.paint && gfx.q >= 2, Mat = phys ? THREE.MeshPhysicalMaterial : THREE.MeshStandardMaterial;
+  const m = new Mat({ color: hex, roughness: gloss ? 0.34 : 0.56, metalness: gfx.paint ? (gloss ? 0.6 : 0.38) : 0.3, side: THREE.DoubleSide });
+  if (phys) { m.clearcoat = gloss ? 1 : 0.35; m.clearcoatRoughness = gloss ? 0.05 : 0.3; }
+  if (lvl) {
+    if (gfx.maps) m.defines = { ...m.defines, SKIN: '' };
+    if (gfx.paint) m.defines = { ...m.defines, FLAKE: gloss ? '0.30' : '0.12' };
+    m.onBeforeCompile = (s) => {
+      s.uniforms.uSkin = { value: skinTexture() };
+      s.vertexShader = 'varying vec3 vOP, vON;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvOP=position; vON=normal;');
+      s.fragmentShader = 'varying vec3 vOP, vON; uniform sampler2D uSkin; vec4 kx_, ky_, kz_; vec3 kw_; float kr_;\nfloat fh_(vec3 p){ p=fract(p*0.3183+0.1); p*=17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }\n' + s.fragmentShader
+        .replace('#include <map_fragment>', `kr_=1.0;
+          #ifdef SKIN
+            kw_=pow(abs(normalize(vON)),vec3(6.0)); kw_/=kw_.x+kw_.y+kw_.z;
+            kx_=texture2D(uSkin,vOP.zy/6.5+0.21); ky_=texture2D(uSkin,vOP.zx/6.5); kz_=texture2D(uSkin,vOP.xy/6.5+0.43); vec4 k_=kx_*kw_.x+ky_*kw_.y+kz_*kw_.z;
+            float st_=texture2D(uSkin,vec2(vOP.z*0.02,(vOP.x+vOP.y)*0.31)).a; // streaks along the airflow
+            diffuseColor.rgb*=(0.42+0.68*k_.b)*(0.88+0.26*st_); kr_=0.72+0.6*k_.a;
+          #endif`)
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=clamp(roughnessFactor*kr_,0.04,1.0);')
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+          #ifdef SKIN
+            { vec3 b_=vec3(0.0,kx_.g-0.5,kx_.r-0.5)*kw_.x+vec3(ky_.g-0.5,0.0,ky_.r-0.5)*kw_.y+vec3(kz_.r-0.5,kz_.g-0.5,0.0)*kw_.z; float df_=1.0-smoothstep(60.0,260.0,length(vViewPosition)); normal=normalize(normal+normalMatrix*b_*0.75*df_*faceDirection); }
+          #endif
+          #ifdef FLAKE
+            { vec3 f_=floor(vOP*140.0); float df_=1.0-smoothstep(14.0,46.0,length(vViewPosition)); normal=normalize(normal+(vec3(fh_(f_),fh_(f_+7.1),fh_(f_+3.7))-0.5)*FLAKE*df_); }
+          #endif`);
+      s.fragmentShader = s.fragmentShader.replace('varying vec3 vOP, vON;', 'uniform mat3 normalMatrix; varying vec3 vOP, vON;');
+    };
+  }
+  MATS[k] = patchAtmos(m, 'skin' + lvl + phys);
+  return MATS[k];
+}
+let canopy = null;
+function canopyMaterial() { return canopy || (canopy = patchAtmos(new THREE.MeshStandardMaterial({ color: 0x5a4a26, roughness: 0.04, metalness: 1, envMapIntensity: 1.25 }))); } // gold-tinted glass
+const flameMat = new THREE.ShaderMaterial({ // hot core, blue root and standing shock diamonds when the afterburner is lit
+  uniforms: { uTime: atmosU.uTime }, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false,
+  vertexShader: 'varying float vZ, vL, vF; void main(){ vZ=position.z; vL=length(modelMatrix[2].xyz); vec4 mv=modelViewMatrix*vec4(position,1.0); vec3 n=normalize(normalMatrix*normal); vF=abs(dot(n,normalize(mv.xyz))); gl_Position=projectionMatrix*mv; }',
+  fragmentShader: `varying float vZ, vL, vF; uniform float uTime;
+    void main(){ float ab=smoothstep(2.0,5.0,vL), z=vZ*vL, fl=0.85+0.15*sin(uTime*61.0+z*3.0), d=pow(0.5+0.5*cos(z*3.4-0.4),6.0)*exp(-z*0.28);
+      float a=pow(1.0-vZ,1.5)*pow(vF,1.4)*fl; vec3 c=mix(vec3(2.6,1.25,0.42),vec3(4.2,2.1,0.85),ab)*a+vec3(3.4,2.7,2.0)*d*ab*vF+vec3(0.25,0.5,1.7)*exp(-z*1.6)*vF*0.8*ab;
+      gl_FragColor=vec4(c,1.0);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`,
+});
 
 export function paintColors(paintId) {
   return (PAINTS.find((p) => p.id === paintId) || PAINTS[0]).c;
@@ -209,7 +258,7 @@ export function buildJet(jet, look = {}) {
   // canopy
   const cg = new THREE.SphereGeometry(1, 14, 10);
   cg.scale(R * 0.6, R * 0.62, L * 0.13); cg.translate(0, R * flat * 0.62, -L / 2 + L * 0.27);
-  group.add(new THREE.Mesh(cg, canopyMat));
+  group.add(new THREE.Mesh(cg, canopyMaterial()));
 
   // engines + flames
   const flames = [];
@@ -223,10 +272,23 @@ export function buildJet(jet, look = {}) {
   for (const x of engX) {
     const ng = prep(new THREE.CylinderGeometry(engR * 0.8, engR, 1.2, 16, 1, true).rotateX(-Math.PI / 2), true);
     ng.translate(x, engY, engZ + 0.5); gd.push(ng);
+    for (let i = 0; i < 12; i++) { // nozzle petals
+      const pt = prep(new THREE.BoxGeometry(engR * 0.42, 0.06, 0.95)), a = (i / 12) * Math.PI * 2;
+      pt.rotateX(-0.14); pt.translate(0, engR * 0.97, 0); pt.rotateZ(a); pt.translate(x, engY, engZ + 0.75); gd.push(pt);
+    }
     const fg = new THREE.ConeGeometry(engR * 0.75, 1, 8, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5);
     const fm = new THREE.Mesh(fg, flameMat);
     fm.position.set(x, engY, engZ + 0.9); fm.scale.z = 0.01;
     group.add(fm); flames.push(fm);
+  }
+  if (!s.pods) { // pitot probe, spine antenna and missile fins
+    const pb = prep(new THREE.CylinderGeometry(0.02, 0.045, 1.5, 6).rotateX(Math.PI / 2), true); pb.translate(0, 0, -L / 2 - 0.6); gd.push(pb);
+    g2.push(box(0.05, 0.42, 0.6, 0, R * flat + 0.12, -L * 0.02));
+    for (const sg of [1, -1]) for (const f of [0.42, 0.72]) {
+      const mx = sg * (R * wide * 0.45 + w.span * f), my = wy + (w.dihedral || 0) * f - 0.3, mz = wz + w.sweep * f + (w.root + (w.tip - w.root) * f) * 0.55;
+      for (const e of [-0.85, 0.95]) { gw.push(box(0.62, 0.025, 0.28, mx, my, mz + e)); gw.push(box(0.025, 0.62, 0.28, mx, my, mz + e)); }
+      gd.push(box(0.09, 0.22, 1.1, mx, my + 0.18, mz));
+    }
   }
   // extra engine pods (large aircraft)
   for (const p of s.pods || []) {
@@ -238,10 +300,11 @@ export function buildJet(jet, look = {}) {
   }
 
   const add = (list, m) => { if (list.length) group.add(new THREE.Mesh(mergeGeometries(list), m)); };
-  add(g1, mat(c1)); add(g2, mat(c2)); add(g3, mat(c3)); add(gd, mat(0x2a2d31, 60)); add(gw, mat(0xaab1b8));
+  add(g1, skinMat(c1)); add(g2, skinMat(c2)); add(g3, skinMat(c3)); add(gd, mat(0x2a2d31, 60)); add(gw, mat(0xaab1b8));
   if (emblems.length) {
-    group.add(new THREE.Mesh(mergeGeometries(emblems), new THREE.MeshBasicMaterial({ map: emblemTexture(look.emblem), transparent: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 })));
+    group.add(new THREE.Mesh(mergeGeometries(emblems), new THREE.MeshLambertMaterial({ map: emblemTexture(look.emblem), transparent: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 })));
   }
+  if (gfx.shadow) group.traverse((o) => { if (o.isMesh && !flames.includes(o)) { o.castShadow = true; o.receiveShadow = true; } });
   group.userData.flames = flames;
   group.userData.length = L;
   return group;
