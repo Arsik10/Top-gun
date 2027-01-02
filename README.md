@@ -23,6 +23,10 @@ The stick moves the nose across the screen and the jet rolls to match: sideways 
 down flips the jet inverted and pulls, holding back flies a loop. Let go and it rolls upright. There is no stalling
 or blacking out, and no automatic pull-up: the ground is still the ground.
 
+The jets have weight. A full circle takes 12 to 20 seconds, turning is best at the speed shown in the hangar's figures,
+hard turns cost speed and the afterburner holds it. Each jet reaches its real top speed, high up and with engine level 5;
+jets that can supercruise (F-22, YF-23, Su-57 and others) then stay supersonic without the afterburner.
+
 **Touch** — left thumb: floating stick (drag anywhere on the left side). Right side: `GUN` (hold; the view closes in and
 the turn slows for aiming), `MISSILE` (fires the selected weapon), `FLARE`, `TARGET` (next enemy), `WEAPON`,
 `AFTERBURNER` (burns a recharging fuel bar) and `BRAKE`. **Swipe anywhere else on the right side to look around**; the
@@ -53,11 +57,12 @@ Campaign difficulty, stick sensitivity, graphics quality (Low / Medium / High) a
 ## What's in the game
 
 - **Campaign** — 24 story missions in 6 chapters (dogfights, ground and naval strikes, bomber and VIP escorts,
-  intercepts, ace duels, a low-level gorge run), rated 1–3 stars.
+  intercepts, ace duels, a low-level gorge run into a volcano), rated 1–3 stars.
 - **Special Ops** — six operations, each playable **from both sides** (also Bulwark airbase raid, Trident fleet action, Ghost Trail reconnaissance):
   - *Operation Guardian* — escort the presidential transport, or intercept it.
   - *Operation Anvil* — escort the bomber raid, or stop it.
-  - *Operation Needle* — fly the gorge under the radar and destroy the Command Core, or defend it.
+  - *Operation Needle* — fly the gorge under the radar roof, roll over the rim of a dead volcano, hit the base on the
+    crater floor and pull out, or defend it. Fly too high and "DIVE! DIVE!" flashes; four seconds later missiles launch.
 - **Battle modes** — Team Dogfight, Ace Duel, Survival (endless waves), Ground Assault, Free Flight;
   three difficulty levels.
 - **Hangar progression** — earn credits and XP, raise your hangar level (1–20) to unlock five tiers of aircraft.
@@ -69,22 +74,24 @@ Campaign difficulty, stick sensitivity, graphics quality (Low / Medium / High) a
   that have vectoring nozzles (F-22, Su-57, Su-35, Su-75 and, as a guess, F-47) swivel them. Watch the control check
   in the hangar, or swipe to look at your own jet in flight.
 
-## Promo codes
+## Cheats
 
-Main menu → **Promo Code**.
+Secret combinations, entered on the **main menu** or on the **pause screen**: arrow keys on PC, the same moves swiped
+anywhere on a phone. On PC the word can also simply be typed.
 
-| Code | Effect |
-|---|---|
-| `ALLJETS` | Every aircraft unlocked |
-| `ALLMISSIONS` | Every campaign mission and special operation unlocked |
-| `INFINITECASH` | Infinite credits |
-| `ARSENAL` | All weapons, paints, trails and emblems |
-| `MAXHANGAR` | Hangar level 20 |
-| `IRONHIDE` | Invulnerability (enter again to switch off) |
-| `WINCHESTER` | Unlimited ammunition (enter again to switch off) |
-| `TALONMASTER` | Everything above except invulnerability / unlimited ammo |
-| `BONUS50K` | +50,000 credits, once |
-| `NOCHEATS` | Switch all cheats off |
+| Combination | Word | Effect |
+|---|---|---|
+| ↑ ↑ ↓ ↓ ← → ← → | `TALONMASTER` | Everything unlocked, infinite credits, hangar level 20 |
+| ↑ → ↓ ← ↑ → ↓ ← | `ALLJETS` | Every aircraft |
+| → → → ↑ ↑ ↑ | `ALLMISSIONS` | Every campaign mission and special operation |
+| ↑ ↓ ↑ ↓ → → | `INFINITECASH` | Infinite credits |
+| ← ← → → ↑ ↑ | `ARSENAL` | All weapons, paints, trails and emblems |
+| ↑ ↑ ↑ ↑ → → | `MAXHANGAR` | Hangar level 20 |
+| ↓ ↓ ← ← ↑ ↑ | `IRONHIDE` | Invulnerable (again: off) |
+| ↓ ↑ ↓ ↑ → ← | `WINCHESTER` | Unlimited ammunition and afterburner (again: off) |
+| ← ↓ → ↑ ← ↓ → ↑ | `REPAIR` | In a mission: hull, weapons, flares and afterburner back to full |
+| ↓ → ↓ → ↓ → | `BONUS50K` | +50,000 credits, once |
+| ↓ ← ↓ ← ↓ ← | `NOCHEATS` | All cheats off |
 
 ## Real 3D aircraft models
 
@@ -129,7 +136,10 @@ The app name shown on the phone is set in `android/res/values/strings.xml`, the 
 
 ```
 src/        game source (ES modules, three.js)
-  data.js      aircraft, weapons, upgrades, paints, promo codes
+  data.js      aircraft, weapons, upgrades, paints, what the cheats do
+  flight.js    what each jet can do: top speed, supercruise, turn rate, drag
+  cheats.js    secret combinations
+  volcano.js   gorge, crater and radar roof;  base.js  the base on the crater floor
   missions.js  campaign, special operations, battle modes
   entities.js  arcade flight, damage, weapons
   ai.js        AI pilots
@@ -147,5 +157,6 @@ www/        the playable game (index.html, style.css, bundled game.js, models.js
 assets/     drop-in 3D models (assets/models/*.glb)
 android/    WebView wrapper + build-apk.sh
 dist/       PullingGs.apk
-tools/      local server, model packer, sources of the logo and app icon (tools/brand)
+tests/      `npm test`: rules without a browser
+tools/      local server, model packer, play checks (tools/check), sources of the logo and app icon (tools/brand)
 ```

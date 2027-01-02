@@ -1,0 +1,58 @@
+const { chromium } = require('playwright');
+(async () => {
+  const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const errs = [];
+  const ctx = await b.newContext({ viewport: { width: 1100, height: 600 } });
+  let p = await ctx.newPage(); await p.addInitScript(() => { const k='skytalon_save_v1', d=JSON.parse(localStorage.getItem(k)||'{}'); d.settings=Object.assign(d.settings||{},{quality:0,fps:60}); localStorage.setItem(k,JSON.stringify(d)); });
+  p.on('pageerror', (e) => errs.push('PAGEERROR: ' + e.message + (e.stack || '').split('\n').slice(0, 4).join(' | ')));
+  await p.goto('file://' + require('path').join(__dirname, '../../www/index.html'));
+  await p.waitForTimeout(800);
+  await p.evaluate(() => { localStorage.clear(); });
+  await p.reload(); await p.waitForTimeout(800);
+  const S = () => p.evaluate(() => { const g = app.game, pl = g && g.player; return { state: app.state, credits: __dbg.save.s.credits, xp: __dbg.save.s.xp, stars: __dbg.save.s.campaign, fy: pl && +pl.fwd.y.toFixed(3), ry: pl && +pl.right.y.toFixed(3), spd: pl && Math.round(pl.speed), thr: pl && +pl.throttle.toFixed(2), ab: pl && pl.ab, ammo: pl && pl.gun.ammo, slot: pl && pl.slot, msl: pl && pl.slots.map((s) => s.count).join('/'), flr: pl && pl.flares, tgt: pl && pl.target && pl.target.name, lock: pl && +pl.lockT.toFixed(2), bullets: g && g.bullets.n, missiles: g && g.missiles.length, cam: g && g.camMode }; });
+  await p.click('[data-act="go:campaign"]'); await p.click('[data-act="mission:c1"]'); await p.click('[data-act="launch"]');
+  await p.waitForTimeout(1500);
+  console.log('start      ', JSON.stringify(await S()));
+  await p.keyboard.down('KeyS'); await p.waitForTimeout(1200); await p.keyboard.up('KeyS');
+  console.log('pull up    ', JSON.stringify(await S()));
+  await p.keyboard.down('KeyD'); await p.waitForTimeout(600); await p.keyboard.up('KeyD');
+  console.log('roll right ', JSON.stringify(await S()));
+  await p.keyboard.down('ShiftLeft'); await p.waitForTimeout(1500);
+  console.log('afterburner', JSON.stringify(await S()));
+  await p.keyboard.up('ShiftLeft');
+  await p.keyboard.down('Space'); await p.waitForTimeout(700); await p.keyboard.up('Space');
+  console.log('gun        ', JSON.stringify(await S()));
+  await p.keyboard.press('KeyR'); await p.keyboard.down('KeyF'); await p.waitForTimeout(500); await p.keyboard.up('KeyF');
+  console.log('rockets    ', JSON.stringify(await S()));
+  await p.keyboard.press('KeyR'); await p.keyboard.press('KeyG'); await p.keyboard.press('KeyC'); await p.keyboard.press('KeyT');
+  await p.waitForTimeout(300);
+  console.log('flare/cam  ', JSON.stringify(await S()));
+  // put the player right behind the target to check lock + missile
+  await p.evaluate(() => { const g = app.game, pl = g.player, t = pl.target; pl.pos.copy(t.pos).addScaledVector(t.fwd, -900); pl.quat.copy(t.quat); pl.speed = t.speed; });
+  await p.waitForTimeout(2200);
+  console.log('lock       ', JSON.stringify(await S()));
+  await p.keyboard.press('KeyF'); await p.waitForTimeout(400);
+  console.log('missile    ', JSON.stringify(await S()));
+  await p.screenshot({ path: (process.env.OUT || require('os').tmpdir()) + '/e_fight.png' });
+  await p.keyboard.press('Escape'); await p.waitForTimeout(300);
+  console.log('paused     ', JSON.stringify((await S()).state));
+  await p.screenshot({ path: (process.env.OUT || require('os').tmpdir()) + '/e_pause.png' });
+  await p.click('[data-act="resume"]'); await p.waitForTimeout(300);
+  await p.evaluate(() => { const g = app.game; for (const a of g.aircraft) if (a.team === 1 && a.alive) a.kill(g.player); });
+  await p.waitForTimeout(5000);
+  console.log('after win  ', JSON.stringify(await S()));
+  await p.screenshot({ path: (process.env.OUT || require('os').tmpdir()) + '/e_result.png' });
+  await p.click('[data-act="mission:c2"]'); await p.waitForTimeout(300); await p.click('[data-act="launch"]'); await p.waitForTimeout(1200);
+  await p.evaluate(() => { app.game.player.kill(null); });
+  await p.waitForTimeout(5500);
+  console.log('after loss ', JSON.stringify(await S()));
+  await p.screenshot({ path: (process.env.OUT || require('os').tmpdir()) + '/e_lose.png' });
+  await p.click('[data-act="quit"]'); await p.waitForTimeout(400);
+  await p.reload(); await p.waitForTimeout(800);
+  console.log('persisted  ', JSON.stringify(await p.evaluate(() => ({ c: __dbg.save.s.credits, stars: __dbg.save.s.campaign, sorties: __dbg.save.s.stats.sorties }))));
+  // cheats are combinations of arrow keys now
+  const K = { U: 'ArrowUp', D: 'ArrowDown', L: 'ArrowLeft', R: 'ArrowRight' }; for (const [n, c] of [['all jets', 'URDLURDL'], ['all missions', 'RRRUUU'], ['cash', 'UDUDRR'], ['bonus', 'DRDRDR'], ['bonus again', 'DRDRDR']]) { for (const d of c) await p.keyboard.press(K[d]); await p.waitForTimeout(60); console.log('cheat', n, '->', (await p.innerText('#cheat')).replace(/\n/g, ' / ')); }
+  await p.click('[data-act="go:campaign"]'); console.log('locked missions left', await p.locator('.card.locked').count(), '| promo tab gone', (await p.locator('text=PROMO').count()) === 0);
+  console.log(errs.join('\n') || 'no errors');
+  await b.close();
+})();

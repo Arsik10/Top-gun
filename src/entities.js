@@ -139,6 +139,7 @@ export class Aircraft {
     this.speed = Math.max(s.stall, v + acc * dt);
     this.mach = this.speed / a0; this.superCruising = !!s.sc && !this.ab && !inp.brake && this.mach > 1.02;
     this.vel.copy(this.fwd).multiplyScalar(this.speed);
+    if (this.pos.y > 16000 && this.vel.y > 0) this.vel.y *= clamp((18500 - this.pos.y) / 2500, 0, 1); // service ceiling: the air gets too thin to climb
     this.pos.addScaledVector(this.vel, dt);
     this.gload = (turn * v) / 9.81 + this.up.y;
 

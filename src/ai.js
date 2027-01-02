@@ -47,7 +47,7 @@ export class AIPilot {
 
     // nobody drifts out of the battle: far from the player, head back
     const pl = g.player;
-    if (pl && pl !== ac && pl.alive && !(ac.protect && ac.protect.alive) && ac.role !== 'striker' && ac.pos.distanceTo(pl.pos) > 11000) { this.autopilot(pl.pos, 1.0, 1e3); return; }
+    if (pl && pl !== ac && pl.alive && !(ac.protect && ac.protect.alive) && ac.role !== 'striker' && !ac.prefer && ac.pos.distanceTo(pl.pos) > 11000) { this.autopilot(pl.pos, 1.0, 1e3); return; }
 
     this.think -= dt;
     if (this.think <= 0) {

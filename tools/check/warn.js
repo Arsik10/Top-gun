@@ -1,0 +1,12 @@
+// PULL UP must come early enough to act on, and must stay quiet in normal flight
+const { open, N } = require('./lib');
+(async () => { const { b, p, errs } = await open({ q: 0, w: 320, h: 180 });
+  const r = await p.evaluate(([N]) => { app.frame = () => {}; const { buildMode, save } = __dbg, out = []; let bad = 0;
+    const warn = (g, q) => { if (g.pullUp) return g.pullUp(); const agl = q.pos.y - g.world.surfaceAt(q.pos.x, q.pos.z); return agl + q.vel.y * 3 < 60 && agl < 900; };
+    for (const [jet, lv] of [['sparrow', 0], ['spook', 0], ['wraith', 5]]) for (const map of ['islands', 'mountains']) for (const deg of [20, 45, 75]) for (const mach of [0.7, 1.1]) { save.s.current = jet; save.jetState(jet).up = { engine: lv, airframe: lv }; const m = buildMode('free', 'easy', 1); m.map = map; m.seed = 7; m.start = { x: 0, z: 2000, y: 5200, heading: 0.3 }; app.startMission(m); const g = app.game, q = g.player; g.updateCamera = () => {}; g.world.update = () => {}; g.fx.update = () => {}; g.updateMission = () => {};
+      const e = -deg / 57.2958; q.path.set(Math.sin(e / 2), 0, 0, Math.cos(e / 2)); q.quat.copy(q.path); q.axes(); q.speed = mach * 325; let t = 0, at = null, minAgl = 1e9;
+      while (q.alive && t < 40) { const w = at !== null || warn(g, q); if (w && at === null) { at = t; } const late = at !== null && t - at > 0.45; /* reaction time */ if (!late) { q.path.set(Math.sin(e / 2), 0, 0, Math.cos(e / 2)); } g.update(1 / 30, { ...N, pitch: late ? 1 : 0 }); if (late) { minAgl = Math.min(minAgl, q.pos.y - g.world.surfaceAt(q.pos.x, q.pos.z)); if (q.fwd.y > 0.1) break; } t += 1 / 30; }
+      if (!q.alive || at === null) bad++; out.push(`${jet} ${map} ${deg}° M${mach}: ${q.alive ? 'saved, closest ' + Math.round(minAgl) + ' m' : 'CRASHED'}`); }
+    // level flight over the sea and low over the hills: no nagging
+    const m = buildMode('free', 'easy', 1); m.map = 'islands'; m.start = { x: 0, z: 9000, y: 250, heading: 0 }; save.s.current = 'kestrel'; app.startMission(m); const g = app.game, q = g.player; g.updateMission = () => {}; let nag = 0, n = 0; for (let i = 0; i < 300; i++) { g.update(1 / 30, { ...N }); q.pos.y = Math.max(q.pos.y, g.world.surfaceAt(q.pos.x, q.pos.z) + 220); n++; if (warn(g, q) && q.fwd.y > -0.05 && g.world.surfaceAt(q.pos.x + q.vel.x * 3, q.pos.z + q.vel.z * 3) < q.pos.y - 120) nag++; } out.push(`false alarms in level flight: ${nag} of ${n} frames`); out.push(`crashed after warning: ${bad}`); return out; }, [N]);
+  console.log(r.join('\n'), errs[0] || ''); await b.close(); })();

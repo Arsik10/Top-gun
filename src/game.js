@@ -268,6 +268,7 @@ export class Game {
       m.dir.subVectors(target.pos, m.pos).normalize(); m.dir.y += 0.7; m.dir.normalize();
       m.speed = 140;
     }
+    m.vmax = Math.max(def.speed, owner.isAircraft ? owner.speed + 210 : 0); // launched at Mach 2 it still leaves the jet behind
     m.mesh = new THREE.Mesh(missileGeo, missileMat);
     if (def.kind === 'rocket') m.mesh.scale.setScalar(0.6);
     this.scene.add(m.mesh);
@@ -321,7 +322,7 @@ export class Game {
     for (const m of this.missiles) {
       const d = m.def;
       m.life += dt;
-      if (m.life < (d.burn || 1.5)) m.speed = Math.min(d.speed, m.speed + 420 * dt); else m.speed -= 45 * dt;
+      if (m.life < (d.burn || 1.5)) m.speed = Math.min(m.vmax, m.speed + 420 * dt); else m.speed -= 45 * dt;
       let t = m.target;
       if (t && !t.alive) t = m.target = null;
       m.prev.copy(m.pos);

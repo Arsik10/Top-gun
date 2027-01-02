@@ -1,6 +1,6 @@
 {
   "name": "pulling-gs",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "private": true,
   "description": "Offline 3D jet combat game for PC and Android",
   "scripts": {

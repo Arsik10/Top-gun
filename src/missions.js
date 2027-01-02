@@ -232,7 +232,7 @@ function gorgeStrike(o) {
       },
       {
         obj: (g) => `Dive into the crater and destroy the Command Core  ·  ${Math.round((g.vars.core.hp / g.vars.core.maxHp) * 100)}%`,
-        start(g) { g.alarm = true; g.radio('You are over it. Dive! One pass, make it count.'); g.navPoint = null; g.player.target = g.vars.core; g.player.lockT = 0; },
+        start(g) { g.alarm = true; g.radio('You are over it. Dive! One pass, make it count.'); g.navPoint = null; const p = g.player, i = p.slots.findIndex((s) => s.count > 0 && ['agm', 'bomb', 'rocket'].includes(s.def.kind)); if (i >= 0) p.slot = i; p.target = g.vars.core; p.lockT = 0; },
         check: (g) => !g.vars.core.alive,
       },
       {
