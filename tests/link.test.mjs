@@ -45,3 +45,23 @@ test('when the relay in use dies in the middle, they meet again on another one',
   const t = setInterval(() => { a.send(bytes(1)); b.send(bytes(2)); }, 50); assert.ok(await until(() => A.length > 3 && B.length > 3)); const used = a.active.url === k1.url ? k1 : k2; await used.stop(); A.length = B.length = 0;
   assert.ok(await until(() => A.length > 3 && B.length > 3, 8000), 'traffic resumes'); clearInterval(t); a.close(); b.close(); await (used === k1 ? k2 : k1).stop();
 });
+
+test('a nearby link comes back after a break, through a new door each time', async () => {
+  const h1 = await hub(), doors = [], a = new HubLink(() => { doors.push(1); return h1.url; }), b = new HubLink(h1.url), A = inbox(a), states = []; a.onstate = (s) => states.push(s);
+  assert.ok(await until(() => states.at(-1) === 'open')); await h1.stop(); assert.ok(await until(() => states.at(-1) === 'closed')); const h2 = await hub(h1.port);
+  assert.ok(await until(() => states.at(-1) === 'open', 5000), 'open again: ' + states); assert.ok(doors.length >= 2); const t = setInterval(() => b.send(bytes(5)), 50); assert.ok(await until(() => A.length > 0, 5000), 'and both hear each other'); clearInterval(t); a.close(); b.close(); await h2.stop();
+});
+
+test('a nearby link that never stood is given up at once, unless it is the own hub', async () => {
+  let n = 0; const states = [], a = new HubLink(() => { n++; return 'ws://127.0.0.1:9'; }); a.onstate = (s) => states.push(s); assert.ok(await until(() => states.at(-1) === 'closed')); await new Promise((r) => setTimeout(r, 1500)); assert.equal(n, 1);
+  let m = 0; const b = new HubLink(() => { m++; return 'ws://127.0.0.1:9'; }, { keep: true }); assert.ok(await until(() => m >= 2, 4000)); b.close(); a.close(); const was = m; await new Promise((r) => setTimeout(r, 1300)); assert.equal(m, was, 'closing ends the attempts');
+});
+
+test('a full hub says so', async () => {
+  const { wsServer } = await import('./netkit.mjs'), s = await wsServer((c) => c.end(4003)); const states = [], a = new HubLink(s.url); a.onstate = (q) => states.push(q); assert.ok(await until(() => states.at(-1) === 'full'), String(states)); await new Promise((r) => setTimeout(r, 1300)); assert.equal(states.at(-1), 'full', 'and is not asked again'); a.close(); await s.stop();
+});
+
+test('a relay connection that has gone deaf is noticed and replaced', async () => {
+  const k = await broker(), o = { code: 'CCCCCC', urls: [k.url], pingEvery: 120 }, a = new RelayLink({ ...o, host: true }), states = []; a.onstate = (s) => states.push(s); assert.ok(await until(() => states.at(-1) === 'open')); await new Promise((r) => setTimeout(r, 700)); assert.deepEqual(states, ['open'], 'an idle line is left alone');
+  k.mood.deaf = true; assert.ok(await until(() => states.at(-1) === 'closed', 3000), 'noticed'); k.mood.deaf = false; assert.ok(await until(() => states.at(-1) === 'open', 12000), 'replaced'); a.close(); await k.stop();
+});

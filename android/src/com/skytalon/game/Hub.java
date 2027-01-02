@@ -31,7 +31,7 @@ import java.util.Map;
 public final class Hub {
     public static final int PORT = 47800, ASK_PORT = 47801;
     private static final String ASK = "PGS1?", HERE = "PGS1!";
-    private static final int MAX = 65536;
+    private static final int MAX = 65536, FULL = 4003; // closing code, known to link.js
 
     /** Chooses the network for a connection: a phone may prefer mobile data while the friend is on the Wi-Fi. */
     public interface Net {
@@ -84,19 +84,24 @@ public final class Hub {
     }
 
     private final class Client {
-        final Socket s; OutputStream out;
+        final Socket s; OutputStream out; volatile long heard = System.nanoTime();
         Client(Socket s) { this.s = s; }
 
         void serve() {
             try {
                 s.setTcpNoDelay(true); s.setSoTimeout(5000); InputStream in = new BufferedInputStream(s.getInputStream(), 16384); out = s.getOutputStream();
                 String key = handshake(in); if (key == null) return;
-                synchronized (clients) { if (clients.size() >= 2) { out.write("HTTP/1.1 503 Party is full\r\nConnection: close\r\n\r\n".getBytes("UTF-8")); return; } clients.add(this); }
+                boolean full = false;
+                synchronized (clients) { // a phone that lost its Wi-Fi does not say goodbye: whoever has been silent for some seconds makes room
+                    if (clients.size() >= 2) { Client old = clients.get(0); for (Client c : clients) if (c.heard - old.heard < 0) old = c; if (System.nanoTime() - old.heard > 6000000000L) { clients.remove(old); shut(old.s); } else full = true; }
+                    if (!full) clients.add(this);
+                }
                 out.write(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + key + "\r\n\r\n").getBytes("UTF-8")); out.flush();
+                if (full) { frame(0x88, new byte[] {(byte) (FULL >> 8), (byte) FULL}); return; }
                 s.setSoTimeout(30000); // both sides talk several times a second; half a minute of silence means gone
                 ByteArrayOutputStream parts = new ByteArrayOutputStream();
                 for (;;) {
-                    int h = in.read(), l = in.read(); if (h < 0 || l < 0) return; long n = l & 127; if (n == 126) n = num(in, 2); else if (n == 127) n = num(in, 8); if ((l & 128) == 0 || n < 0 || n > MAX) return;
+                    int h = in.read(), l = in.read(); if (h < 0 || l < 0) return; heard = System.nanoTime(); long n = l & 127; if (n == 126) n = num(in, 2); else if (n == 127) n = num(in, 8); if ((l & 128) == 0 || n < 0 || n > MAX) return;
                     byte[] mask = full(in, 4), d = full(in, (int) n); for (int i = 0; i < d.length; i++) d[i] ^= mask[i & 3];
                     int op = h & 15;
                     if (op == 8) { frame(0x88, new byte[0]); return; } if (op == 9) { frame(0x8a, d); continue; } if (op == 10) continue;

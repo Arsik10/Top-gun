@@ -61,3 +61,17 @@ test('names and jets from the other side are cleaned', () => {
   const p = cleanProfile({ name: 7, jet: '__proto__', up: { engine: 99, airframe: -3, gun: 'x' }, paint: 'nope', emblem: {}, trail: 'red' }); assert.ok(JET_BY_ID[p.jet]); assert.deepEqual([p.up.engine, p.up.airframe, p.up.gun], [5, 0, 0]); assert.deepEqual([p.paint, p.emblem, p.trail], ['grey', 'none', 'red']); assert.ok(cleanProfile(null).jet);
   assert.equal(cleanMission({ t: 'c', id: 'nope' }), null); assert.equal(cleanMission({ t: 's', op: 'needle', side: 7 }), null); assert.equal(cleanMission(null), null); assert.deepEqual(cleanMission({ t: 'c', id: 'c4' }), { t: 'c', id: 'c4' }); assert.deepEqual(cleanMission({ t: 's', op: 'needle', side: 1, diff: 'ace', tier: 9 }), { t: 's', op: 'needle', side: 1, diff: 'ace', tier: 5 });
 });
+
+test('a friend who lost the line gets back in without being asked again', () => {
+  let asked = 0; const A = air(), ask = (n, answer) => { asked++; answer(true); }, log = { h: [], g: [] }, mk = (host, who, l) => new Session({ host, who, links: [A.join()], profile: prof({ name: host ? 'Viper' : 'Ghost' }), ask, on: (k, v) => l.push([k, v]), clock: () => A.t });
+  const h = mk(true, 'hh', log.h), g = mk(false, 'token-1', log.g); A.run(1500, h, g); assert.equal(asked, 1); A.cut = true; A.run(17000, h, g); const left = log.g.find((e) => e[0] === 'left'); assert.ok(left && left[1].lost, 'the reason can be told apart from leaving'); A.cut = false;
+  const g2 = mk(false, 'token-1', log.g); A.run(1500, h, g2); assert.equal(h.mate.name, 'Ghost'); assert.equal(asked, 1, 'not asked again'); const x = mk(false, 'token-2', []); g2.close(); A.run(600, h); A.run(1500, h, x); assert.equal(asked, 2, 'somebody else is');
+});
+
+test('a friend whose game restarted replaces his old self at once', () => {
+  const A = air(), log = { h: [], g: [] }, mk = (host, who, l) => new Session({ host, who, links: [A.join()], profile: prof({ name: host ? 'Viper' : 'Ghost' }), on: (k, v) => l.push([k, v]), clock: () => A.t }), h = mk(true, 'hh', log.h); mk(false, 'token-1', log.g); const g = mk(false, 'token-1', log.g); A.run(1500, h, g); assert.ok(h.mate);
+  const g2 = mk(false, 'token-1', log.g); A.run(900, h, g2); assert.ok(g2.mate, 'in again within a second'); assert.ok(log.h.some((e) => e[0] === 'left' && e[1].lost)); assert.equal(log.h.at(-1)[0] === 'joined' || log.h.some((e, i) => e[0] === 'joined' && i > log.h.findIndex((q) => q[0] === 'left')), true); g2.push({ k: 'test', n: 7 }); A.run(600, h, g2); assert.ok(log.h.some((e) => e[0] === 'event' && e[1].n === 7), 'his messages count from the start again');
+  const x = [], s = new Session({ host: false, who: 'token-9', links: [A.join()], profile: prof({ name: 'Ghost' }), on: (k, v) => x.push([k, v]), clock: () => A.t }); A.run(1500, h, g2, s); assert.ok(x.some((e) => e[0] === 'failed' && /full/i.test(e[1])), 'the same name is not enough');
+});
+
+test('urgent news do not wait for the next tick', () => { const A = air({ delay: 1 }), { h, g, log } = pair(A); A.run(1500, h, g); log.g.length = 0; h.push({ k: 'pause' }); h.flush(); A.run(40); assert.ok(log.g.some((e) => e[0] === 'event' && e[1].k === 'pause')); });
