@@ -199,7 +199,7 @@ export class HUD {
       // ---- warnings
       const warns = [];
       if (p.incoming > 0) { warns.push(['MISSILE — FLARES!', RED]); sfx.warning(); }
-      if (agl + p.vel.y * 3 < 60 && agl < 900) warns.push(['PULL UP', RED]);
+      if (agl < 2600 && g.pullUp()) warns.push(['PULL UP', RED]);
       if (g.warn) warns.push([g.warn, YEL]);
       if (p.gun.over) warns.push(['GUN OVERHEAT', YEL]);
       font(17, true); c.textAlign = 'center';

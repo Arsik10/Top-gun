@@ -4,6 +4,7 @@ import { clamp, BULLET_SPEED } from './entities.js';
 
 const V = THREE.Vector3;
 const _d = new V(), _a = new V(), _b = new V();
+const LOOK = [1.2, 2.3, 3.5, 5]; // seconds of flight path checked for terrain
 const wrap = (a) => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
 
 export class AIPilot {
@@ -29,15 +30,15 @@ export class AIPilot {
     const w = g.world;
     const minAlt = g.aiMinAlt;
     const alt = ac.pos.y - w.surfaceAt(ac.pos.x, ac.pos.z);
-    const a1 = ac.pos.y + ac.vel.y * 2.2 - w.surfaceAt(ac.pos.x + ac.vel.x * 2.2, ac.pos.z + ac.vel.z * 2.2);
-    const a2 = ac.pos.y + ac.vel.y * 4.5 - w.surfaceAt(ac.pos.x + ac.vel.x * 4.5, ac.pos.z + ac.vel.z * 4.5);
-    if (Math.min(alt, a1, a2) < minAlt) {
-      inp.roll = ac.up.y < 0 ? Math.sign(ac.right.y || 1) : clamp(ac.right.y * 4, -1, 1);
-      inp.pitch = ac.up.y > 0.4 ? 1 : 0.1;
-      inp.throttle = 1; inp.ab = true;
+    let low = alt; for (const s of LOOK) low = Math.min(low, ac.pos.y + ac.vel.y * s - w.surfaceAt(ac.pos.x + ac.vel.x * s, ac.pos.z + ac.vel.z * s));
+    if (low < minAlt) {
+      const k = 1 / Math.max(0.08, Math.sqrt(1 - ac.fwd.y * ac.fwd.y)), up = ac.up.y * k, side = ac.right.y * k; // bank against the horizon, also in a steep dive
+      inp.roll = up < 0 ? Math.sign(side || 1) : clamp(side * 3, -1, 1);
+      inp.pitch = up > 0.45 ? 1 : 0.1;
+      this.pace(ac.stats.corner * 1.25); // not too fast, or the pull-up gets too wide
       return;
     }
-    if (ac.pos.y > 9000) { _a.copy(ac.pos).addScaledVector(ac.fwd, 2000); _a.y = 6000; this.steerTo(_a); inp.throttle = 0.8; return; }
+    if (ac.pos.y > 12500) { _a.copy(ac.pos).addScaledVector(ac.fwd, 2000); _a.y = 9000; this.steerTo(_a); inp.throttle = 0.8; return; }
     if (w.outOfBounds(ac.pos, 2200)) {
       _a.set(0, Math.max(ac.pos.y, w.map.base + 1500), 0);
       this.autopilot(_a, 1.0, ac.stats.maxSpeed * 0.75);
@@ -100,15 +101,23 @@ export class AIPilot {
     const ang = this.steerTo(_a);
     this.burst -= dt;
     if (this.burst < -0.5 - (1 - this.skill)) this.burst = 0.5 + this.skill;
-    if (dist < 950 && ang < 0.045 + 0.04 * (1 - this.skill) && this.burst > 0 && !(headOn && this.skill < 0.7)) inp.gun = !ac.gun.over;
+    if (dist < 1050 && ang < 0.045 + 0.04 * (1 - this.skill) && this.burst > 0 && !(headOn && this.skill < 0.7)) inp.gun = !ac.gun.over;
     this.msCd -= dt;
     if (ac.locked && this.msCd <= 0 && dist > 450 && (t.incoming < 1 || this.skill > 0.85)) {
       if (ac.fireSlot()) this.msCd = 16 - 9 * this.skill + Math.random() * 5;
     }
-    inp.throttle = 1;
-    inp.ab = dist > 1400 || ac.speed < ac.stats.corner * 0.9;
-    if (dist < 420 && ang < 0.5 && ac.speed > t.speed + 10) { inp.throttle = 0.15; inp.ab = false; inp.brake = true; }
+    // sprint while far away, then come down to the speed at which this jet turns best
+    const best = ac.stats.corner; let want = dist > 3800 ? 1e4 : best * (1.1 + 0.5 * clamp((dist - 900) / 2900, 0, 1));
+    if (dist < 420 && ang < 0.5) want = Math.min(want, t.speed); // stay behind, do not overshoot
+    else if (ac.fwd.dot(t.fwd) > 0.5) want = Math.max(want, t.speed * 1.03); // keep up with a target that runs
+    this.pace(want);
     if (dist < 130) this.extend = 1.5 + Math.random();
+  }
+
+  // engine and brake for a wanted speed. Weaker pilots forget the afterburner in a turning fight and lose their speed.
+  pace(want) {
+    const inp = this.ac.input, d = want - this.ac.speed;
+    inp.throttle = clamp(0.75 + d * 0.01, 0.1, 1); inp.ab = d > 25 && (this.skill > 0.4 || d > 90); inp.brake = d < -45;
   }
 
   strike(dt, g, t, dist) {
@@ -173,6 +182,7 @@ export class AIPilot {
       let d = t.pos.distanceTo(ac.pos);
       if (prot && t.pos.distanceTo(prot.pos) > 4500 && d > 2500) continue;
       if (ac.prefer && ac.prefer.includes(t.kind)) d *= 0.3;
+      if (d < 6000) d *= 0.6 + 0.45 * ac.fwd.angleTo(_b.subVectors(t.pos, ac.pos)); // rather someone in front than someone behind
       if (t.isPlayer) d *= g.playerThreat;
       if (t === this.target) d *= 0.8;
       else if (t.isAircraft) { let n = 0; for (const o of g.aircraft) if (o.alive && o.ai && o !== ac && o.team === ac.team && o.ai.target === t) n++; d *= 1 + 0.7 * n; if (t.isPlayer && n >= 2) d *= 6; }

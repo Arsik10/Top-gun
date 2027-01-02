@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { WEAPONS, SAM_MISSILE } from './data.js';
 import { buildGround, GROUND, setSweep, poseJet, burnJet } from './models.js';
 import { sfx } from './audio.js';
+import { soundSpeed, turnRate, accelAt } from './flight.js';
 
 const V = THREE.Vector3;
 const Y = new V(0, 1, 0);
@@ -21,7 +22,8 @@ export class Aircraft {
     this.quat = new THREE.Quaternion().setFromAxisAngle(Y, -(o.heading || 0));
     this.fwd = new V(); this.up = new V(); this.right = new V();
     this.axes();
-    this.speed = o.speed || this.stats.maxSpeed * 0.62;
+    this.speed = o.speed || (this.stats.mach ? this.stats.cruise * soundSpeed(o.y) : this.stats.maxSpeed * 0.62);
+    this.mach = this.speed / soundSpeed(o.y); this.superCruising = false;
     this.vel = this.fwd.clone().multiplyScalar(this.speed);
     this.throttle = 0.8; this.ab = false;
     this.hp = this.maxHp = Math.round(this.stats.hp * (o.hpMul || 1));
@@ -56,16 +58,17 @@ export class Aircraft {
 
   // Arcade flight. The stick moves the nose across the screen and the jet rolls until its lift points the same way:
   // sideways = a full 90 degree bank, hard down = flips inverted and pulls, up and over = a loop. Letting go rolls upright.
-  flyArcade(dt, cf) {
-    const g = this.g, s = this.stats, F = this.path, auth = s.turn * cf, R = s.roll * 1.35;
+  // auth: the best turn rate the jet has at this speed. Rolling has inertia, and the turn only bites once the jet is banked into it.
+  flyArcade(dt, auth) {
+    const g = this.g, s = this.stats, F = this.path, R = s.roll, RA = R * 2.2;
     let x = this.cr, y = this.cp, m = Math.hypot(x, y);
     if (m > 1) { x /= m; y /= m; m = 1; }
     _r.copy(X).applyQuaternion(F); _u.copy(Y).applyQuaternion(F); _f.set(0, 0, -1).applyQuaternion(F);
     // holding the trigger slows the turn right down for fine aiming inside the gun circle
     const fine = this.input.gun ? 0.42 : 1;
     // the turn bites as the bank lines up with it
-    const bite = this.input.gun ? 1 : 0.42 + 0.58 * Math.max(0, Math.cos(this.bankErr || 0)); // aiming must not wait for the roll
-    let yr = x * auth * 1.2 * fine * bite, pr = y * auth * 1.15 * fine * bite, bx = x, by = y;
+    const bite = this.input.gun ? 1 : 0.15 + 0.85 * Math.pow(Math.max(0, Math.cos(this.bankErr || 0)), 1.5); // aiming must not wait for the roll
+    let yr = x * auth * fine * bite, pr = y * auth * fine * bite, bx = x, by = y;
     if (Math.abs(y) < 0.06 && _u.y > 0 && Math.abs(_f.y) < 0.1) pr -= _f.y * 0.9; // hands off within a few degrees of level: hold it level
     // gun tracking: while firing, the nose is drawn onto the target's lead point, strongest inside the circle
     this.tracking = false;
@@ -89,32 +92,31 @@ export class Aircraft {
     let err = wrap(want - this.bank), rv;
     if (Math.abs(err) > 2.6) { const d = Math.sign(Math.abs(bx) > 0.12 ? bx : this.rollV || this.lastRoll || 1); if (Math.sign(err) !== d) err += 2 * PI * d; } // which way round a half roll goes
     if (Math.abs(this.cy) > 0.15) { rv = this.cy * R; this.bankErr = 0; } // Q / E: free roll
-    else { rv = clamp(err * 6.5, -R, R); this.bankErr = err; }
-    const kick = rv - this.rollV; this.rollV += kick * Math.min(1, dt * 11);
+    else { const e = Math.abs(err); rv = Math.sign(err) * Math.min(R, 0.9 * Math.sqrt(2 * RA * e), 7 * e); this.bankErr = err; } // slows down in time to stop at the wanted bank
+    const kick = clamp(rv - this.rollV, -RA * dt, RA * dt); this.rollV += kick;
     if (Math.abs(this.rollV) > 0.5) this.lastRoll = Math.sign(this.rollV);
     this.bank = wrap(this.bank + this.rollV * dt);
-    this.quat.copy(F).multiply(_q.setFromAxisAngle(Z, -this.bank));
+    this.quat.copy(F).multiply(_q.setFromAxisAngle(Z, -this.bank)); this.yawRate = yr;
     // what the pilot's hands are doing, in the aircraft's own axes: drives the control surfaces and the nozzles
     const sb = Math.sin(this.bank), cb = Math.cos(this.bank), P = this.pose;
-    P.p = clamp(bx * sb + by * cb, -1, 1); P.r = clamp(this.rollV / R + (kick / R) * 0.5, -1, 1); P.y = clamp((bx * cb - by * sb) * 0.7, -1, 1);
+    P.p = clamp(bx * sb + by * cb, -1, 1); P.r = clamp(this.rollV / R * 0.5 + (kick / (RA * dt)) * 0.7, -1, 1); P.y = clamp((bx * cb - by * sb) * 0.7, -1, 1);
     return Math.hypot(yr, pr);
   }
 
   update(dt) {
     if (!this.alive) return this.updateDying(dt);
     const g = this.g, s = this.stats, inp = this.input, fx = g.fx, arcade = this.arcade && !this.ai;
-    const k = Math.min(1, dt * 7);
+    const k = 1 - Math.exp(-dt * 5.5);
     this.cp += (clamp(inp.pitch, -1, 1) - this.cp) * k;
     this.cr += (clamp(inp.roll, -1, 1) - this.cr) * k;
     this.cy += (clamp(inp.yaw, -1, 1) - this.cy) * k;
     this.throttle += clamp(inp.throttle - this.throttle, -dt * 1.2, dt * 1.2);
     this.ab = inp.ab;
-    const v = this.speed;
-    const cf = v < s.corner ? Math.max(0.2, v / s.corner) : Math.pow(s.corner / v, 0.55);
+    const v = this.speed, a0 = soundSpeed(this.pos.y), best = s.mach ? turnRate(s, v) : s.turn * (v < s.corner ? Math.max(0.2, v / s.corner) : Math.pow(s.corner / v, 0.55)), cf = best / s.turn;
     let turn;
-    if (arcade) turn = this.flyArcade(dt, Math.max(cf, 0.8)); // agile at any speed
+    if (arcade) turn = this.flyArcade(dt, best);
     else {
-      turn = this.cp * s.turn * cf;
+      turn = this.cp * best;
       if (turn < 0) turn *= 0.5;
       const rollRate = this.cr * s.roll * clamp(v / (s.corner * 0.7), 0.3, 1), yawRate = this.cy * Math.min(0.35, s.turn * 0.6) * cf;
       this.quat.multiply(_q.setFromEuler(_e.set(turn * dt, -yawRate * dt, -rollRate * dt, 'XYZ')));
@@ -123,16 +125,20 @@ export class Aircraft {
     this.quat.normalize();
     this.axes();
 
-    let T = s.accel * (this.ab ? (this.boostMode ? 1.4 : 1) : 0.1 + 0.6 * this.throttle);
-    if (v < s.stall * 1.7) T = Math.max(T, s.accel * 1.2); // the engine spools up by itself when the jet gets slow: no stalling
-    T *= clamp((15000 - this.pos.y) / 4000, 0.15, 1);
-    const drag = s.accel * (v / s.maxSpeed) * (v / s.maxSpeed) * (inp.brake ? 2.8 : 1);
-    const pn = turn / s.turn;
-    const induced = s.accel * (arcade ? 0.85 : 1.5) * pn * pn;
-    this.speed = clamp(v + (T - drag - induced - 9.81 * this.fwd.y * (arcade ? 0.7 : 1)) * dt, s.stall * 1.15, s.maxSpeed * 1.25);
+    let acc;
+    if (s.mach) {
+      acc = accelAt(s, this.pos.y, v, { ab: this.ab, throttle: this.throttle, brake: inp.brake, pull: clamp(Math.abs(turn) / best, 0, 1), climb: this.fwd.y });
+      if (v < s.stall * 1.6) acc = Math.max(acc, s.accel * 0.5 * (1.6 - v / s.stall)); // the engine spools up by itself when the jet gets slow: no stalling
+      acc *= this.pos.y > 15000 && acc > 0 ? 0.2 : 1;
+    } else { // heavy aircraft
+      const T = s.accel * (this.ab ? 1 : 0.1 + 0.6 * this.throttle), q = v / s.maxSpeed, n = turn / s.turn;
+      acc = T - s.accel * q * q * (inp.brake ? 2.8 : 1) - s.accel * 1.5 * n * n - 9.81 * this.fwd.y;
+    }
+    this.speed = Math.max(s.stall, v + acc * dt);
+    this.mach = this.speed / a0; this.superCruising = !!s.sc && !this.ab && !inp.brake && this.mach > 1.02;
     this.vel.copy(this.fwd).multiplyScalar(this.speed);
     this.pos.addScaledVector(this.vel, dt);
-    this.gload = (turn * v) / 9.81 + (arcade ? 1 : this.up.y);
+    this.gload = (turn * v) / 9.81 + this.up.y;
 
     // terrain
     const h = g.world.surfaceAt(this.pos.x, this.pos.z);
@@ -162,7 +168,7 @@ export class Aircraft {
     if (rig.parts.length) {
       const P = this.pose, pull = Math.abs(P.p), slow = clamp((s.corner * 0.85 - this.speed) / (s.corner * 0.45), 0, 1);
       this.lift += (P.p * (inp.gun ? 0.3 : 1) - this.lift) * Math.min(1, dt * 5);
-      this.mesh.quaternion.multiply(_q.setFromAxisAngle(X, this.lift * 0.07)); // the nose leads the flight path in a hard turn
+      const slowF = s.corner / this.speed; this.mesh.quaternion.multiply(_q.setFromAxisAngle(X, this.lift * (rig.tvc ? 0.19 : 0.15) * clamp(slowF * slowF, 0.3, 1))); // angle of attack: the nose leads the flight path, most of all when slow
       POSE.p = P.p; POSE.r = P.r; POSE.y = P.y; POSE.brake = inp.brake ? 1 : 0; POSE.open = this.ab ? 1 : 0.1;
       POSE.flap = Math.max(slow, this.speed < s.corner * 1.25 ? pull * 0.45 : 0); // full flap when slow, manoeuvre flap in a turning fight
       poseJet(this.mesh, POSE, dt);
@@ -356,10 +362,12 @@ export class GroundUnit {
       this.cd -= dt;
       if (this.cd <= 0) {
         const t = g.nearestEnemy(this, SAM_MISSILE.range, true, g.samCeiling);
-        if (t && g.world.los(this.aim, t.pos)) {
-          g.spawnMissile(this, SAM_MISSILE, t);
-          this.cd = (this.kind === 'ship' ? 15 : 11) - this.skill * 4 + Math.random() * 4;
-        } else this.cd = 1.2;
+        // one missile at a time per target, and nothing that hides in the ground clutter
+        const clear = t && t.incoming < 1 && (t.pos.y - g.world.surfaceAt(t.pos.x, t.pos.z) > 230 || t.pos.distanceTo(this.aim) < 1300) && g.world.los(this.aim, t.pos);
+        if (clear) {
+          g.spawnMissile(this, SAM_MISSILE, t); t.incoming++;
+          this.cd = (this.kind === 'ship' ? 25 : 22) - this.skill * 9 + Math.random() * 6;
+        } else this.cd = 1 + Math.random();
       }
     }
     if (this.kind === 'aaa' || this.kind === 'ship') {

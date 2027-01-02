@@ -31,133 +31,133 @@ export const JETS = [
   {
     id: 'sparrow', name: 'F-5 Tigercat', tier: 1, role: 'Light Fighter', price: 0,
     desc: 'A forgiving trainer turned frontline fighter. Light, cheap and honest.',
-    stats: { mach: [1.02, 1.64], sc: 0, cruise: 0.72, g: 7.3, turn: 25, roll: 280, accel: 17.5, hp: 100 },
+    stats: { mach: [1.02, 1.64], sc: 0, cruise: 0.72, g: 7.3, turn: 27.5, roll: 280, accel: 17.5, hp: 100 },
     gun: G('20mm Single', 22, 7, 0.006, 0.022, 420), hard: [2, 2], flares: 8,
   },
   {
     id: 'kite', name: 'M-III Mirador', tier: 1, role: 'Light Interceptor', price: 9000,
     desc: 'Classic tailless delta dart. Fast in a straight line, bleeds speed in turns.',
-    stats: { mach: [1.13, 2.2], sc: 0, cruise: 0.76, g: 7.3, turn: 20.5, roll: 240, accel: 20, hp: 90 },
+    stats: { mach: [1.13, 2.2], sc: 0, cruise: 0.76, g: 7.3, turn: 22.5, roll: 240, accel: 20, hp: 90 },
     gun: G('23mm Twin', 28, 6, 0.008, 0.02, 380), hard: [2, 2], flares: 6,
   },
   {
     id: 'kestrel', name: 'F-16 Falconet', tier: 2, role: 'Multirole', price: 28000,
     desc: 'Nimble single-engine multirole. A dogfighter that also hauls ordnance.',
-    stats: { mach: [1.2, 2.05], sc: 0, cruise: 0.78, g: 9, turn: 26, roll: 270, accel: 28, hp: 120 },
+    stats: { mach: [1.2, 2.05], sc: 0, cruise: 0.78, g: 9, turn: 28.5, roll: 270, accel: 28, hp: 120 },
     gun: G('20mm Rotary', 50, 5, 0.007, 0.014, 510), hard: [4, 2], flares: 10,
   },
   {
     id: 'javelin', name: 'MiG-21 Fishhook', tier: 2, role: 'Interceptor', price: 32000,
     desc: 'Needle-nosed speed machine built to run down bombers.',
-    stats: { mach: [1.06, 2.05], sc: 0, cruise: 0.78, g: 8.5, turn: 20.5, roll: 200, accel: 23, hp: 115 },
+    stats: { mach: [1.06, 2.05], sc: 0, cruise: 0.78, g: 8.5, turn: 22.5, roll: 200, accel: 23, hp: 115 },
     gun: G('30mm Single', 16, 13, 0.006, 0.035, 220), hard: [4, 2], flares: 8,
   },
   {
     id: 'bulldog', name: 'A-10 Razorback', tier: 2, role: 'Attacker', price: 30000,
     desc: 'Slow, armored and angry. Carries a huge gun and twice the ordnance.',
-    stats: { mach: [0.6, 0.67], sc: 0, cruise: 0.5, g: 6, turn: 22, roll: 130, accel: 13, hp: 220 },
+    stats: { mach: [0.6, 0.67], sc: 0, cruise: 0.5, g: 6, turn: 24, roll: 130, accel: 13, hp: 220 },
     gun: G('30mm Heavy Rotary', 40, 11, 0.012, 0.016, 900), hard: [2, 6], flares: 14, attacker: true,
   },
   {
     id: 'tempest', name: 'F-14 Tomkat', tier: 3, role: 'Heavy Fighter', price: 85000,
     desc: 'Big twin-engine fleet defender. Long legs, long-range missiles.',
-    stats: { mach: [1.2, 2.34], sc: 0, cruise: 0.8, g: 7.5, turn: 21.5, roll: 160, accel: 24, hp: 160 },
+    stats: { mach: [1.2, 2.34], sc: 0, cruise: 0.8, g: 7.5, turn: 23.5, roll: 160, accel: 24, hp: 160 },
     gun: G('20mm Rotary', 55, 5.5, 0.007, 0.013, 640), hard: [6, 2], flares: 12,
   },
   {
     id: 'fulmar', name: 'MiG-29 Pivot', tier: 3, role: 'Air Superiority', price: 90000,
     desc: 'Agile twin-engine frontline fighter with a vicious 30mm cannon.',
-    stats: { mach: [1.22, 2.25], sc: 0, cruise: 0.8, g: 9, turn: 28, roll: 240, accel: 28, hp: 140 },
+    stats: { mach: [1.22, 2.25], sc: 0, cruise: 0.8, g: 9, turn: 31, roll: 240, accel: 28, hp: 140 },
     gun: G('30mm Single', 25, 12, 0.006, 0.026, 300), hard: [4, 2], flares: 12,
   },
   {
     id: 'rapier', name: 'JAS-39 Gryphon', tier: 3, role: 'Delta Dogfighter', price: 95000,
     desc: 'Canard delta with a razor-sharp instantaneous turn.',
-    stats: { mach: [1.15, 2], sc: 1.2, cruise: 0.8, g: 9, turn: 30, roll: 280, accel: 25, hp: 125 },
+    stats: { mach: [1.15, 2], sc: 1.2, cruise: 0.8, g: 9, turn: 33, roll: 280, accel: 25, hp: 125 },
     gun: G('27mm Revolver', 28, 10, 0.005, 0.024, 320), hard: [4, 2], flares: 10,
   },
   {
     id: 'stormbird', name: 'F/A-18 Wasp', tier: 4, role: 'Strike Fighter', price: 210000,
     desc: 'Carrier-bred all-rounder. Excellent at slow speed, carries everything.',
-    stats: { mach: [1.06, 1.8], sc: 0, cruise: 0.8, g: 7.5, turn: 26, roll: 220, accel: 25.5, hp: 165 },
+    stats: { mach: [1.06, 1.8], sc: 0, cruise: 0.8, g: 7.5, turn: 28.5, roll: 220, accel: 25.5, hp: 165 },
     gun: G('20mm Rotary', 60, 5.5, 0.006, 0.012, 720), hard: [6, 4], flares: 16,
   },
   {
     id: 'cobra', name: 'Su-35 Outflanker', tier: 4, role: 'Supermaneuverable', price: 240000,
     desc: 'Thrust-vectoring brawler. Nothing its size turns tighter.',
-    stats: { mach: [1.13, 2.25], sc: 1.1, cruise: 0.82, g: 9, turn: 31, roll: 240, accel: 29.5, hp: 170 },
+    stats: { mach: [1.13, 2.25], sc: 1.1, cruise: 0.82, g: 9, turn: 34, roll: 240, accel: 29.5, hp: 170 },
     gun: G('30mm Single', 27, 12.5, 0.005, 0.024, 340), hard: [6, 2], flares: 14,
   },
   {
     id: 'cyclone', name: 'EF-2000 Cyclone', tier: 4, role: 'Canard Delta', price: 250000,
     desc: 'Twin-engine canard delta. Blistering climb and supersonic agility.',
-    stats: { mach: [1.25, 2.35], sc: 1.5, cruise: 0.83, g: 9, turn: 30, roll: 250, accel: 30, hp: 150 },
+    stats: { mach: [1.25, 2.35], sc: 1.5, cruise: 0.83, g: 9, turn: 33, roll: 250, accel: 30, hp: 150 },
     gun: G('27mm Revolver', 30, 10.5, 0.005, 0.022, 380), hard: [6, 2], flares: 14,
   },
   {
     id: 'wraith', name: 'F-22 Talon', tier: 5, role: 'Stealth Fighter', price: 520000,
     desc: 'Low-observable hunter. Enemies need far longer to lock it.',
-    stats: { mach: [1.21, 2.25], sc: 1.82, cruise: 0.86, g: 9, turn: 30, roll: 240, accel: 32, hp: 180 }, stealth: 1.8,
+    stats: { mach: [1.21, 2.25], sc: 1.82, cruise: 0.86, g: 9, turn: 33, roll: 240, accel: 32, hp: 180 }, stealth: 1.8,
     gun: G('20mm Rotary', 62, 6, 0.005, 0.012, 480), hard: [6, 2], flares: 16,
   },
   {
     id: 'spectre', name: 'Su-57 Outlaw', tier: 5, role: 'Stealth Brawler', price: 560000,
     desc: 'Huge, fast and absurdly agile. A knife-fighter in stealth clothing.',
-    stats: { mach: [1.13, 2], sc: 1.3, cruise: 0.84, g: 9, turn: 32, roll: 240, accel: 31, hp: 185 }, stealth: 1.4,
+    stats: { mach: [1.13, 2], sc: 1.3, cruise: 0.84, g: 9, turn: 35, roll: 240, accel: 31, hp: 185 }, stealth: 1.4,
     gun: G('30mm Single', 30, 13, 0.005, 0.022, 300), hard: [6, 4], flares: 16,
   },
   {
     id: 'seraph', name: 'J-20 Wyvern', tier: 5, role: 'Stealth Interceptor', price: 750000,
     desc: 'Long-range stealth canard delta. The best there is.',
-    stats: { mach: [1.15, 2], sc: 1.3, cruise: 0.84, g: 9, turn: 28.5, roll: 220, accel: 29.5, hp: 200 }, stealth: 1.6,
+    stats: { mach: [1.15, 2], sc: 1.3, cruise: 0.84, g: 9, turn: 31.5, roll: 220, accel: 29.5, hp: 200 }, stealth: 1.6,
     gun: G('25mm Gatling', 65, 7, 0.004, 0.011, 600), hard: [6, 4], flares: 18,
   },
   {
     id: 'spook', name: 'F-4 Spook', tier: 2, role: 'Heavy Fighter', price: 34000,
     desc: 'Big, loud twin-engine brute. Not agile, but fast, tough and heavily armed.',
-    stats: { mach: [1.19, 2.23], sc: 0, cruise: 0.78, g: 8, turn: 20, roll: 170, accel: 22.5, hp: 150 },
+    stats: { mach: [1.19, 2.23], sc: 0, cruise: 0.78, g: 8, turn: 22, roll: 170, accel: 22.5, hp: 150 },
     gun: G('20mm Rotary', 50, 5, 0.008, 0.014, 640), hard: [4, 4], flares: 10,
   },
   {
     id: 'aquila', name: 'F-15 Aquila', tier: 3, role: 'Air Superiority', price: 98000,
     desc: 'Huge wing, huge thrust. Climbs like a rocket and carries a full missile load.',
-    stats: { mach: [1.2, 2.5], sc: 0, cruise: 0.8, g: 9, turn: 23, roll: 200, accel: 28, hp: 155 },
+    stats: { mach: [1.2, 2.5], sc: 0, cruise: 0.8, g: 9, turn: 25.5, roll: 200, accel: 28, hp: 155 },
     gun: G('20mm Rotary', 55, 5.5, 0.006, 0.013, 940), hard: [6, 2], flares: 12,
   },
   {
     id: 'oasis', name: 'M-2000 Oasis', tier: 3, role: 'Delta Interceptor', price: 88000,
     desc: 'Refined tailless delta. Superb instantaneous turn, quick off the mark.',
-    stats: { mach: [1.2, 2.2], sc: 0, cruise: 0.8, g: 9, turn: 29, roll: 280, accel: 24, hp: 120 },
+    stats: { mach: [1.2, 2.2], sc: 0, cruise: 0.8, g: 9, turn: 32, roll: 280, accel: 24, hp: 120 },
     gun: G('30mm Twin', 30, 10, 0.006, 0.024, 250), hard: [4, 2], flares: 10,
   },
   {
     id: 'squall', name: 'Raf-M Squall', tier: 4, role: 'Omnirole', price: 230000,
     desc: 'Twin-engine canard delta that does everything well and carries a lot.',
-    stats: { mach: [1.13, 1.8], sc: 1.4, cruise: 0.82, g: 9, turn: 31, roll: 280, accel: 28.5, hp: 155 },
+    stats: { mach: [1.13, 1.8], sc: 1.4, cruise: 0.82, g: 9, turn: 34, roll: 280, accel: 28.5, hp: 155 },
     gun: G('30mm Revolver', 40, 9, 0.005, 0.02, 125), hard: [6, 4], flares: 14,
   },
   {
     id: 'bolt', name: 'F-35 Thunderclap', tier: 4, role: 'Stealth Multirole', price: 260000,
     desc: 'Single-engine stealth strike fighter. Hard to lock, superb sensors.',
-    stats: { mach: [1.06, 1.6], sc: 0, cruise: 0.81, g: 9, turn: 26, roll: 220, accel: 26, hp: 175 }, stealth: 1.5,
+    stats: { mach: [1.06, 1.6], sc: 0, cruise: 0.81, g: 9, turn: 28.5, roll: 220, accel: 26, hp: 175 }, stealth: 1.5,
     gun: G('25mm Gatling', 55, 6.5, 0.005, 0.014, 180), hard: [4, 4], flares: 16,
   },
   {
     id: 'gambit', name: 'Su-75 Gambit', tier: 4, role: 'Light Stealth', price: 245000,
     desc: 'Single-engine stealth fighter with a V-tail. Light, quick and sneaky.',
-    stats: { mach: [1.1, 1.8], sc: 0, cruise: 0.82, g: 8, turn: 27, roll: 240, accel: 27, hp: 150 }, stealth: 1.4,
+    stats: { mach: [1.1, 1.8], sc: 0, cruise: 0.82, g: 8, turn: 29.5, roll: 240, accel: 27, hp: 150 }, stealth: 1.4,
     gun: G('30mm Single', 27, 12.5, 0.005, 0.024, 150), hard: [6, 2], flares: 14,
   },
   {
     id: 'widow', name: 'YF-23 Grey Widow', tier: 5, role: 'Stealth Prototype', price: 640000,
     desc: 'The prototype that lost the contest but not the argument. Fastest stealth jet in the hangar.',
-    stats: { mach: [1.2, 2.2], sc: 1.6, cruise: 0.86, g: 9, turn: 27.5, roll: 220, accel: 32, hp: 180 }, stealth: 1.9,
+    stats: { mach: [1.2, 2.2], sc: 1.6, cruise: 0.86, g: 9, turn: 30.5, roll: 220, accel: 32, hp: 180 }, stealth: 1.9,
     gun: G('20mm Rotary', 62, 6, 0.005, 0.012, 500), hard: [6, 2], flares: 16,
   },
   {
     id: 'phantasm', name: 'F-47 Phantasm', tier: 5, role: 'Sixth Generation', price: 900000,
     desc: 'Tailless sixth-generation air-dominance fighter. Nearly invisible and unmatched.',
-    stats: { mach: [1.2, 2.3], sc: 1.7, cruise: 0.88, g: 9.5, turn: 30, roll: 230, accel: 34, hp: 210 }, stealth: 2.1,
+    stats: { mach: [1.2, 2.3], sc: 1.7, cruise: 0.88, g: 9.5, turn: 33, roll: 230, accel: 34, hp: 210 }, stealth: 2.1,
     gun: G('25mm Gatling', 66, 7, 0.004, 0.011, 600), hard: [6, 4], flares: 18,
   },
 ];
@@ -179,7 +179,7 @@ export function upgradeCost(jet, level) {
 
 // flight limits at engine level e and airframe level a: level 5 is the real aircraft, a stock jet has five sixths of it
 function limits(s, e, a) {
-  const ke = (1 + 0.04 * e) / 1.2, ka = (1 + 0.04 * a) / 1.2, turn = (s.turn * Math.PI) / 180, mach = [s.mach[0] * ke, s.mach[1] * ke], corner = (s.g * 9.81) / turn;
+  const ke = (1 + 0.04 * e) / 1.2, ka = (1 + 0.04 * a) / 1.2, turn = (s.turn * Math.PI) / 180, mach = [s.mach[0] * ke, s.mach[1] * ke], corner = (s.g * 10.8) / turn; // a little over the g limit: full-strength turns feel right on a phone
   return {
     mach, sc: e >= 5 ? s.sc : 0, cruise: Math.min(s.cruise, mach[0] * 0.92), accel: s.accel * ke, turn: turn * ka, roll: (s.roll * ka * Math.PI) / 180, gmax: s.g * ka,
     corner, // the speed it turns best at, m/s
@@ -218,7 +218,7 @@ export const WEAPONS = {
   ir1: { id: 'ir1', name: 'AAM-9 Viper', kind: 'ir', short: 'IR', desc: 'Short-range heat-seeker. Easily fooled by flares.', range: 3200, lockTime: 1.3, cone: 22 * D, turn: 1.5, speed: 780, burn: 4, dmg: 75, flareRes: 0.35, price: 0, level: 1, per: 1 },
   ir2: { id: 'ir2', name: 'AAM-12 Adder', kind: 'ir', short: 'IR+', desc: 'Improved seeker and motor. Harder to shake.', range: 4200, lockTime: 1.1, cone: 28 * D, turn: 1.9, speed: 860, burn: 5, dmg: 85, flareRes: 0.55, price: 18000, level: 4, per: 1 },
   ir3: { id: 'ir3', name: 'AAM-X Talon', kind: 'ir', short: 'IR-X', desc: 'High off-boresight dogfight missile. Lock almost anything in view.', range: 4800, lockTime: 0.8, cone: 48 * D, turn: 2.6, speed: 900, burn: 5, dmg: 90, flareRes: 0.7, price: 70000, level: 9, per: 1 },
-  rd1: { id: 'rd1', name: 'RAM-7 Lance', kind: 'radar', short: 'RDR', desc: 'Medium-range radar missile. Long reach, wide turns.', range: 7000, lockTime: 2.4, cone: 16 * D, turn: 1.1, speed: 950, burn: 7, dmg: 95, flareRes: 0.7, price: 12000, level: 3, per: 1 },
+  rd1: { id: 'rd1', name: 'RAM-7 Lance', kind: 'radar', short: 'RDR', desc: 'Medium-range radar missile. Long reach, wide turns.', range: 7000, lockTime: 2.4, cone: 16 * D, turn: 1.2, speed: 950, burn: 7, dmg: 95, flareRes: 0.7, price: 12000, level: 3, per: 1 },
   rd2: { id: 'rd2', name: 'RAM-120 Halberd', kind: 'radar', short: 'RDR+', desc: 'Active radar missile. Longest reach in the armory.', range: 10000, lockTime: 1.8, cone: 20 * D, turn: 1.5, speed: 1050, burn: 9, dmg: 105, flareRes: 0.82, price: 55000, level: 8, per: 1 },
   rk: { id: 'rk', name: 'RP-70 Rocket Pod', kind: 'rocket', short: 'RKT', desc: 'Unguided rockets. Six per pylon, ripple-fired.', speed: 700, dmg: 60, blast: 22, price: 0, level: 1, per: 6 },
   bomb: { id: 'bomb', name: 'GB-82 Bomb', kind: 'bomb', short: 'BOMB', desc: 'Free-fall bomb with a wide blast. Watch the impact marker.', dmg: 380, blast: 70, price: 8000, level: 2, per: 1 },
@@ -226,7 +226,7 @@ export const WEAPONS = {
 };
 export const SLOT_A_WEAPONS = ['ir1', 'ir2', 'ir3', 'rd1', 'rd2'];
 export const SLOT_B_WEAPONS = ['rk', 'bomb', 'agm', 'ir1', 'ir2', 'rd1', 'rd2'];
-export const SAM_MISSILE = { id: 'sam', name: 'SAM', kind: 'radar', range: 6500, turn: 1.25, speed: 900, burn: 7, dmg: 80, flareRes: 0.55 };
+export const SAM_MISSILE = { id: 'sam', name: 'SAM', kind: 'radar', range: 6000, turn: 0.9, speed: 820, burn: 7, dmg: 38, flareRes: 0.25 };
 
 export const PAINTS = [
   { id: 'grey', name: 'Service Grey', c: [0x8d97a3, 0x737d8a, 0x2d3540], price: 0 },

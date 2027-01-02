@@ -79,7 +79,7 @@ function strike(o) {
 // Friendly heavy aircraft fly A -> B; keep them alive.
 function escort(o) {
   const alt = ALT[o.map] - 300;
-  const A = { x: -2500, z: 13000 }, B = { x: 1500, z: -12500 };
+  const A = { x: -2500, z: 15500 }, B = { x: 1500, z: -14800 };
   const h = hdg(A.x, A.z, B.x, B.z);
   const vip = o.kind === 'transport';
   return {
@@ -90,7 +90,7 @@ function escort(o) {
       for (let i = 0; i < o.n; i++) {
         const k = i - (o.n - 1) / 2;
         v.bigs.push(g.addBig(o.kind, 0, A.x + k * 340, alt, A.z + Math.abs(k) * 280, h, {
-          waypoints: [{ x: B.x, y: alt, z: B.z }], essential: vip, hp: o.hp || (vip ? 3000 : 1300), speed: 180,
+          waypoints: [{ x: B.x, y: alt, z: B.z }], essential: vip, hp: o.hp || (vip ? 3000 : 1300), speed: 215,
           name: vip ? (o.vipName || 'Sovereign One') : 'Anvil ' + (i + 1),
         }));
       }
@@ -159,7 +159,7 @@ function intercept(o) {
       v.bigs = [];
       for (let i = 0; i < o.n; i++) {
         const k = i - (o.n - 1) / 2;
-        const b = g.addBig(o.kind, 1, A.x + k * 380, alt, A.z - Math.abs(k) * 300, h, { waypoints: [{ x: B.x, y: alt, z: B.z }], hp: o.hp || (vip ? 1500 : 520), speed: o.speed || 165, name: vip ? (o.vipName || 'Command Transport') : 'Bomber ' + (i + 1) });
+        const b = g.addBig(o.kind, 1, A.x + k * 380, alt, A.z - Math.abs(k) * 300, h, { waypoints: [{ x: B.x, y: alt, z: B.z }], hp: o.hp || (vip ? 1500 : 520), speed: o.speed || 175, name: vip ? (o.vipName || 'Command Transport') : 'Bomber ' + (i + 1) });
         v.bigs.push(b);
       }
       if (o.escorts) g.addWing(1, o.escorts, o.tier, A.x + 300, alt + 250, A.z + 600, h, o.skill, { role: 'escort', protect: v.bigs[0] });

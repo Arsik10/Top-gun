@@ -7,6 +7,7 @@ import { AIPilot } from './ai.js';
 import { JET_BY_ID, computeStats, WEAPONS, TRAILS, jetsOfTier } from './data.js';
 import { buildJet, buildBig, BIG_SHAPES } from './models.js';
 import { sfx } from './audio.js';
+import { turnRate } from './flight.js';
 
 const V = THREE.Vector3;
 const _a = new V(), _b = new V(), _c = new V(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _m = new THREE.Matrix4();
@@ -166,11 +167,11 @@ export class Game {
   addBig(kind, team, x, y, z, heading, o = {}) {
     const d = BIG_SHAPES[kind];
     const D = Math.PI / 180;
-    const stats = { maxSpeed: 250, accel: 9, turn: 12 * D, roll: 30 * D, hp: o.hp || 700, corner: 140, stall: 60, lockTime: 1, lockRange: 1, gunDmg: 1, gunHeat: 1, stealth: 1 };
+    const stats = { maxSpeed: 290, accel: 9, turn: 12 * D, roll: 30 * D, hp: o.hp || 700, corner: 140, stall: 60, lockTime: 1, lockRange: 1, gunDmg: 1, gunHeat: 1, stealth: 1 };
     const colors = o.colors || (team === 1 ? (kind === 'bomber' ? [0x54493f, 0x40382f, 0x8a2a22] : [0xe9e4dc, 0xd6cfc4, 0xa8322a]) : d.colors);
     const ac = new Aircraft(this, {
       kind, team, jet: d, stats, x, y, z, heading, name: o.name || d.name, mesh: buildBig(kind, colors, team === 1), gun: null, flares: 10,
-      radius: kind === 'bomber' ? 24 : 28, speed: o.speed || 185, waypoints: o.waypoints, cruise: o.speed || 185, essential: o.essential,
+      radius: kind === 'bomber' ? 24 : 28, speed: o.speed || 200, waypoints: o.waypoints, cruise: o.speed || 200, essential: o.essential,
     });
     ac.ai = new AIPilot(ac, 0.5);
     this.aircraft.push(ac);
@@ -204,6 +205,17 @@ export class Game {
       tt = out.distanceTo(shooter.pos) / BULLET_SPEED;
     }
     return out;
+  }
+  // PULL UP: flies the recovery in advance (a moment to react, then a full-strength pull) and warns when that would only just clear the ground
+  pullUp(q = this.player) {
+    const s = q.stats, v = q.speed, w = turnRate(s, v) * 0.95, dt = 0.25; let g = Math.asin(clamp(q.fwd.y, -1, 1)), a = Math.atan2(q.fwd.x, -q.fwd.z), x = q.pos.x, y = q.pos.y, z = q.pos.z;
+    for (let t = 0; t < 16; t += dt) {
+      if (t > 0.9) g += w * dt; else a += (q.yawRate || 0) * dt;
+      x += Math.sin(a) * v * Math.cos(g) * dt; z -= Math.cos(a) * v * Math.cos(g) * dt; y += v * Math.sin(g) * dt;
+      if (y < this.world.surfaceAt(x, z) + 30) return true;
+      if (g > 0.95) return false;
+    }
+    return false;
   }
   bombImpact(out) {
     const p = this.player;
@@ -336,7 +348,7 @@ export class Game {
       if (!m.dead) {
         const h = this.world.surfaceAt(m.pos.x, m.pos.z);
         if (m.pos.y < h) { m.pos.y = h + 1; this.detonate(m, null); }
-        else if (m.life > 16 || m.speed < 170) { fx.flak(m.pos); m.dead = true; }
+        else if (m.life > 16 || (m.speed < 170 && m.life > (d.burn || 1.5))) { fx.flak(m.pos); m.dead = true; }
       }
       m.mesh.position.copy(m.pos);
       m.mesh.quaternion.setFromUnitVectors(NEG_Z, m.dir);
@@ -420,12 +432,11 @@ export class Game {
       }
     }
     inp.throttle = c.throttle; inp.ab = c.ab; inp.brake = c.brake; inp.gun = c.gun;
-    p.boostMode = this.boostMode;
     if (this.boostMode) {
       // the jet settles at cruise speed by itself, AFTERBURNER burns a recharging fuel bar, BRAKE slows down
       if (this.boost <= 0.01) this.boostLock = true; else if (this.boost > 0.25) this.boostLock = false;
       const on = c.boost && !this.boostLock && !c.brake;
-      this.boost = clamp(this.boost + (on ? -dt / 7 : dt / 11), 0, 1);
+      this.boost = clamp(this.boost + (on ? -dt / p.stats.fuel : dt / 12), 0, 1);
       if (this.cheats.ammo) this.boost = 1;
       inp.throttle = 0.72; inp.ab = on;
     }
@@ -572,7 +583,7 @@ export class Game {
       if (d < 1700 && p.fwd.angleTo(_b) < 0.5) zt = 0.35;
     }
     this.zoom += (zt - this.zoom) * Math.min(1, dt * (zt > this.zoom ? 5 : 2.5));
-    const fov = (62 + 12 * clamp((p.speed - 150) / 250, 0, 1) + 11 * this.kick * (1 - this.zoom)) * (1 - 0.36 * this.zoom);
+    const fov = (62 + 13 * clamp((p.speed - 180) / 320, 0, 1) + 11 * this.kick * (1 - this.zoom)) * (1 - 0.36 * this.zoom);
     if (Math.abs(fov - cam.fov) > 0.05) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 5); cam.updateProjectionMatrix(); this.fx.setViewport(window.innerHeight, cam.fov); }
   }
   resize(w, h) { this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); this.fx.setViewport(h, this.camera.fov); }

@@ -193,7 +193,7 @@ export function buildJet(jet, look = {}) {
     for (const k of ['skin', 'metal', 'dark', 'store', 'cock', 'glassb', 'glow']) if (G[k]) put(G[k], matOf(k));
     if (G.glass) { const o = put(G.glass, partMat(hi && !F.a.big ? (F.a.gold ? 'glassGold' : 'glass') : 'glassFar')); if (hi && !F.a.big) o.renderOrder = 1; }
     if (F.swing) { const { px, ps } = F.a.swing; rig.swing = [['swR', 1], ['swL', -1]].map(([n, sg], i) => { const o = mount(n, [sg * px, 0, ps - h2]); put(F.swing[i], skin, n); return o; }); }
-    for (const p of F.parts) { const o = mount(p.name, p.at, p.parent || ''), ms = p.geo.map(([k, g]) => put(g, matOf(k), p.name)); rig.parts.push({ o, axis: new THREE.Vector3(...p.axis), job: p.job, side: p.side, tvc: p.tvc, vtail: p.vtail, d: 0, e: 0, morph: ms.filter((m) => m.morphTargetInfluences) }); }
+    for (const p of F.parts) { const o = mount(p.name, p.at, p.parent || ''), ms = p.geo.map(([k, g]) => put(g, matOf(k), p.name)); if (p.tvc) rig.tvc = p.tvc; rig.parts.push({ o, axis: new THREE.Vector3(...p.axis), job: p.job, side: p.side, tvc: p.tvc, vtail: p.vtail, d: 0, e: 0, morph: ms.filter((m) => m.morphTargetInfluences) }); }
     const enemy = !!look.enemy, num = look.num || String(10 + ((id.charCodeAt(0) * 7 + id.length * 13) % 89)), em = look.emblem && look.emblem !== 'none' ? look.emblem : null;
     const M = markGeometry(F, em), mm = markMaterial(num, lum(colors[0]) < 0.36, enemy, em, hi);
     for (const [k, g] of Object.entries(M)) put(g, mm, k === 'wingR' && mounts.swR ? 'swR' : k === 'wingL' && mounts.swL ? 'swL' : mounts[k] ? k : '');
