@@ -33,16 +33,16 @@ export function setGfx(settings) { for (const k of Object.keys(gfx)) delete gfx[
 
 // ------------------------------------------------------------------ times of day
 // dir: where the light comes from. pal: sky colours zenith, middle, horizon, horizon below the sun, horizon opposite; palK: how much they replace the computed scattering.
-// light: hue of the sunlight (computed if missing), lum: its strength in the shaders. cir: high cirrus [colour, strength, cover]. puff: clouds in the light and in the shade. amb: skylight on matte things.
+// light: hue of the sunlight (computed if missing), lum: its strength in the shaders. cir: high cirrus [colour, strength, cover]. puff: clouds in the light and in the shade. dark: how much lamps and flames stand out. amb: skylight on matte things.
 const D = Math.PI / 180;
 const T = (az, el, o) => ({ dir: [Math.cos(el * D) * Math.cos(az * D), Math.sin(el * D), Math.cos(el * D) * Math.sin(az * D)], lum: 1, grey: 0, ...o });
 export const TIMES = {
-  day: T(37, 46, { gain: 8.5, sun: 3.3, haze: 0.95, mie: 1, exp: 1.16, lift: [0.0, 0.004, 0.012], gainC: [1.02, 1.0, 0.98], sat: 1.14, con: 0.26, amb: 1.25, ambC: 0xbfd3ee, pal: [0x12489c, 0x4f90d6, 0xbcd6ea, 0xfff0d8, 0xa9c4e2], puff: [0xeef1f4, 0x8296b8], palK: 0.6, cir: [0xffffff, 0.5, 0.62] }),
-  dawn: T(27, 7.5, { gain: 9, sun: 4.2, haze: 0.72, mie: 1.3, exp: 1.02, lift: [0.014, 0.006, 0.026], gainC: [1.05, 1.0, 0.97], sat: 1.14, con: 0.22, amb: 1.2, ambC: 0xc3b9dc, light: [1.0, 0.72, 0.52], pal: [0x2450a4, 0x7792cc, 0xe8a894, 0xffbd84, 0xa98fc4], puff: [0xffdcc8, 0x9a86c4], palK: 0.84, cir: [0xff9f88, 0.85, 0.44] }),
-  dusk: T(200, 5, { gain: 8.5, sun: 4.6, haze: 0.62, mie: 1.4, exp: 1.02, lift: [0.014, 0.004, 0.030], gainC: [1.05, 0.98, 0.98], sat: 1.08, con: 0.26, amb: 1.05, ambC: 0x9d9ac6, light: [1.0, 0.62, 0.34], pal: [0x0d2656, 0x3a5c92, 0xd8795a, 0xff8c48, 0x78609a], puff: [0xffb88a, 0x5f5488], palK: 0.9, cir: [0xff9560, 0.9, 0.40] }),
-  ember: T(214, 2.6, { gain: 8, sun: 4.4, haze: 0.5, mie: 1.5, exp: 1.04, lift: [0.018, 0.003, 0.030], gainC: [1.06, 0.97, 0.95], sat: 1.06, con: 0.3, amb: 0.72, ambC: 0x746a9c, light: [1.0, 0.42, 0.18], lum: 0.92, pal: [0x050b22, 0x1f2652, 0xa83f2a, 0xe8642a, 0x3a2b56], puff: [0xe25f3e, 0x34244c], palK: 0.96, cir: [0xb84a3c, 0.85, 0.44] }),
-  overcast: T(45, 48, { gain: 9, sun: 1.5, haze: 1.8, mie: 3, grey: 0.82, exp: 1.02, lift: [0.004, 0.008, 0.014], gainC: [0.98, 1.0, 1.03], sat: 0.95, con: 0.2, amb: 2.1, ambC: 0xc6d0da, pal: [0x9fb0c0, 0xb4c0ca, 0xc6ccd0, 0xd8d8d4, 0xb8c2ca], puff: [0xe6eaee, 0x98a3ae], palK: 0.0, cir: [0xd8dee4, 0.3, 0.5] }),
-  night: T(140, 34, { gain: 1.2, sun: 3.0, haze: 0.6, mie: 1, exp: 1.3, lift: [0.002, 0.006, 0.022], gainC: [0.98, 1.0, 1.05], sat: 0.9, con: 0.24, amb: 0.5, ambC: 0x5f7bb4, light: [0.74, 0.86, 1.0], lum: 0.30, pal: [0x050a1c, 0x0d1a3a, 0x22385e, 0x3c5a84, 0x14223f], puff: [0x5d73a0, 0x0e1830], palK: 1.0, cir: [0x8ea6cc, 0.28, 0.46], night: true }),
+  day: T(37, 46, { gain: 8.5, sun: 3.3, haze: 0.95, mie: 1, exp: 1.16, lift: [0.0, 0.004, 0.012], gainC: [1.02, 1.0, 0.98], sat: 1.14, con: 0.26, amb: 1.25, ambC: 0xbfd3ee, pal: [0x12489c, 0x4f90d6, 0xbcd6ea, 0xfff0d8, 0xa9c4e2], puff: [0xeef1f4, 0x8296b8], dark: 0, palK: 0.6, cir: [0xffffff, 0.5, 0.62] }),
+  dawn: T(27, 7.5, { gain: 9, sun: 4.2, haze: 0.72, mie: 1.3, exp: 1.02, lift: [0.014, 0.006, 0.026], gainC: [1.05, 1.0, 0.97], sat: 1.14, con: 0.22, amb: 1.2, ambC: 0xc3b9dc, light: [1.0, 0.72, 0.52], pal: [0x2450a4, 0x7792cc, 0xe8a894, 0xffbd84, 0xa98fc4], puff: [0xffdcc8, 0x9a86c4], dark: 0.35, palK: 0.84, cir: [0xff9f88, 0.85, 0.44] }),
+  dusk: T(200, 5, { gain: 8.5, sun: 4.6, haze: 0.62, mie: 1.4, exp: 1.02, lift: [0.014, 0.004, 0.030], gainC: [1.05, 0.98, 0.98], sat: 1.08, con: 0.26, amb: 1.05, ambC: 0x9d9ac6, light: [1.0, 0.62, 0.34], pal: [0x0d2656, 0x3a5c92, 0xd8795a, 0xff8c48, 0x78609a], puff: [0xffb88a, 0x5f5488], dark: 0.55, palK: 0.9, cir: [0xff9560, 0.9, 0.40] }),
+  ember: T(214, 2.6, { gain: 8, sun: 4.4, haze: 0.5, mie: 1.5, exp: 1.04, lift: [0.018, 0.003, 0.030], gainC: [1.06, 0.97, 0.95], sat: 1.06, con: 0.3, amb: 0.72, ambC: 0x746a9c, light: [1.0, 0.42, 0.18], lum: 0.92, pal: [0x050b22, 0x1f2652, 0xa83f2a, 0xe8642a, 0x3a2b56], puff: [0xe25f3e, 0x34244c], dark: 0.85, palK: 0.96, cir: [0xb84a3c, 0.85, 0.44] }),
+  overcast: T(45, 48, { gain: 9, sun: 1.5, haze: 1.8, mie: 3, grey: 0.82, exp: 1.02, lift: [0.004, 0.008, 0.014], gainC: [0.98, 1.0, 1.03], sat: 0.95, con: 0.2, amb: 2.1, ambC: 0xc6d0da, pal: [0x9fb0c0, 0xb4c0ca, 0xc6ccd0, 0xd8d8d4, 0xb8c2ca], puff: [0xe6eaee, 0x98a3ae], dark: 0.15, palK: 0.0, cir: [0xd8dee4, 0.3, 0.5] }),
+  night: T(140, 34, { gain: 1.2, sun: 3.0, haze: 0.6, mie: 1, exp: 1.3, lift: [0.002, 0.006, 0.022], gainC: [0.98, 1.0, 1.05], sat: 0.9, con: 0.24, amb: 0.5, ambC: 0x5f7bb4, light: [0.74, 0.86, 1.0], lum: 0.30, pal: [0x050a1c, 0x0d1a3a, 0x22385e, 0x3c5a84, 0x14223f], puff: [0x5d73a0, 0x0e1830], dark: 1, palK: 1.0, cir: [0x8ea6cc, 0.28, 0.46], night: true }),
 };
 export const LOOK_IDS = Object.keys(TIMES);
 
@@ -69,7 +69,7 @@ export function filmExposure(todId) { const e = todId ? TIMES[todId].exp : 1; re
 const RAY = [5.8e-6, 13.5e-6, 33.1e-6], OZ = [0.65e-6, 1.88e-6, 0.085e-6], MIE = 4e-6, RE = 6371000, RT = 6451000;
 export const atmosU = {
   uSky: { value: null }, uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(1, 1, 1) },
-  uSunAz: { value: 0 }, uHaze: { value: new THREE.Vector3(1 / 15000, 1 / 1900, 0) }, uTime: { value: 0 },
+  uSunAz: { value: 0 }, uHaze: { value: new THREE.Vector3(1 / 15000, 1 / 1900, 0) }, uTime: { value: 0 }, uDark: { value: 0 },
 };
 export function sunLight(t) { // colour and strength of the light that reaches the jets, 0..1
   if (t.light) return t.light.map((v) => v * t.lum);
@@ -136,7 +136,7 @@ export function setAtmosphere(renderer, tod, ground) {
   atmosU.uSky.value = skyRT.texture;
   atmosU.uSunDir.value.set(...tod.dir); atmosU.uSunAz.value = Math.atan2(tod.dir[2], tod.dir[0]);
   atmosU.uSunCol.value.setRGB(...sunLight(tod));
-  atmosU.uHaze.value.set(tod.haze / 21000, 1 / 2100, tod.grey);
+  atmosU.uDark.value = tod.dark; atmosU.uHaze.value.set(tod.haze / 21000, 1 / 2100, tod.grey);
 }
 export const ATMOS = /* glsl */`
 #ifndef ATMOS_FN
@@ -200,6 +200,9 @@ const BAKES = { // rg = normal, b = height, a = roughness / cavity
     void main(){ vec2 u=vUv; float bend=fbm(u,3.0); vec2 w=u+vec2(0.05*fbm(u+0.4,4.0),0.16*bend); float a=f2(w,vec2(4.0,26.0)), b=f2(w+0.3,vec2(9.0,48.0));
       vec2 m=u+vec2(0.10*bend,0.03*fbm(u+0.7,6.0)); float rip=f2(m,vec2(46.0,14.0)); gl_FragColor=vec4(a*0.62+b*0.42,rip,fbm(u+0.13,3.0),1.0); }`,
 };
+// towns at night, seen from above: lamps along bent streets, warm and cold, a = street glow
+BAKES.town = TILE + `void main(){ vec2 u=vUv, b=u+0.012*vec2(sin(u.y*25.13),sin(u.x*18.85)); vec2 g=abs(fract(b*11.0)-0.5); float st=smoothstep(0.455,0.495,max(g.x,g.y)); vec2 p=u*128.0, i=floor(p), k=mod(i,128.0); vec2 o=vec2(h1(k+3.1),h1(k+8.7))*0.6+0.2; float q=fbm(u+0.5,5.0), on=step(mix(0.93,0.42,st)+(0.5-q)*0.9,h1(k)), d=smoothstep(0.36,0.0,length(fract(p)-o))*on*(0.5+1.2*h1(k+2.2));
+  vec3 c=mix(vec3(1.0,0.56,0.22),vec3(0.80,0.90,1.0),step(0.82,h1(k+5.5))); gl_FragColor=vec4(c*d+vec3(1.0,0.50,0.18)*st*0.008,1.0); }`;
 const baked = {};
 export function bakeTexture(renderer, id) {
   if (baked[id]) return baked[id].texture;

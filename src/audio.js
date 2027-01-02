@@ -43,6 +43,7 @@ export const sfx = {
   gun() { if (!ensure() || throttle('gun', 55)) return; noise(0.07, 1800, 0.8, 0.28, 'bandpass'); tone(110, 0.05, 0.12, 'square', 60); },
   missile() { if (!ensure()) return; noise(1.1, 500, 0.7, 0.5, 'bandpass', 2600); },
   rocket() { if (!ensure() || throttle('rk', 70)) return; noise(0.4, 900, 0.7, 0.3, 'bandpass', 2400); },
+  boom(vol = 1) { if (!ensure() || throttle('boom', 400)) return; noise(1.5, 420, 0.4, 1.0 * vol, 'lowpass', 38); tone(58, 0.34, 0.5 * vol, 'sine', 26); setTimeout(() => ctx && tone(52, 0.4, 0.4 * vol, 'sine', 24), 130); },
   flare() { if (!ensure()) return; noise(0.25, 3500, 1, 0.2, 'highpass'); },
   explosion(vol = 1) { if (!ensure() || throttle('ex', 60)) return; noise(1.4, 700, 0.5, 0.9 * vol, 'lowpass', 60); tone(70, 0.5, 0.4 * vol, 'sine', 30); },
   hit() { if (!ensure() || throttle('hit', 70)) return; noise(0.09, 2600, 2, 0.3, 'bandpass'); tone(300, 0.06, 0.1, 'triangle', 120); },

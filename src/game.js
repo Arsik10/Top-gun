@@ -2,10 +2,11 @@
 import * as THREE from 'three';
 import { World } from './world.js';
 import { FX } from './fx.js';
+import { Lamps } from './lights.js';
 import { Aircraft, GroundUnit, makeSlots, clamp, BULLET_SPEED, EXPOSED } from './entities.js';
 import { AIPilot } from './ai.js';
 import { JET_BY_ID, computeStats, WEAPONS, TRAILS, jetsOfTier } from './data.js';
-import { buildJet, buildBig, BIG_SHAPES, GROUND } from './models.js';
+import { setDark, buildJet, buildBig, BIG_SHAPES, GROUND } from './models.js';
 import { sfx } from './audio.js';
 import { turnRate } from './flight.js';
 
@@ -85,6 +86,7 @@ export class Game {
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 2, 300000);
     this.world = new World(this.scene, mission.map, mission.tod, mission.seed || 7, this.settings.quality, renderer, mission.sky);
+    this.lamps = new Lamps(this.scene, this.world.tod.dark); setDark(this.world.tod.dark);
     if (renderer) this.world.makeEnvironment(renderer);
     this.fx = new FX(this.scene, this.settings.quality);
     this.aircraft = []; this.grounds = []; this.missiles = []; this.bombs = []; this.flares = []; this.smokers = [];
@@ -593,6 +595,7 @@ export class Game {
     this.updateCamera(dt, ctl);
     this.world.update(this.camera.position, dt, this.player); this.world.showRoof(this.roof ? this.roof(this.player.pos.x, this.player.pos.z) : null, this.player.pos);
     this.fx.drawBullets(this.bullets); this.fx.ribbons.draw(this.camera.position, dt);
+    this.lamps.update(this.aircraft, this.camera.position, this.time);
     if (this.net) this.net.after();
 
     for (const f of this.feed) f.t -= dt;
@@ -662,11 +665,11 @@ export class Game {
     const fov = (62 + 13 * clamp((p.speed - 180) / 320, 0, 1) + 11 * this.kick * (1 - this.zoom)) * (1 - 0.36 * this.zoom);
     if (Math.abs(fov - cam.fov) > 0.05) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 5); cam.updateProjectionMatrix(); this.fx.setViewport(window.innerHeight, cam.fov); }
   }
-  resize(w, h) { this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); this.fx.setViewport(h, this.camera.fov); }
+  resize(w, h) { this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); this.fx.setViewport(h, this.camera.fov); this.lamps.mat.uniforms.uK.value = this.fx.smoke.mat.uniforms.scale.value; }
   dispose() {
     sfx.engineStop();
     this.scene.traverse((o) => { if (o.geometry && o.geometry !== missileGeo) o.geometry.dispose(); });
-    this.world.dispose(); this.fx.dispose();
+    this.world.dispose(); this.fx.dispose(); this.lamps.dispose();
   }
 }
 

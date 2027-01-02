@@ -4,6 +4,7 @@ import { WEAPONS, SAM_MISSILE } from './data.js';
 import { buildGround, GROUND, setSweep, poseJet, burnJet } from './models.js';
 import { sfx } from './audio.js';
 import { soundSpeed, turnRate, accelAt } from './flight.js';
+import { Vapour, contrail, places_ } from './vapour.js';
 
 const V = THREE.Vector3;
 const Y = new V(0, 1, 0);
@@ -12,11 +13,12 @@ export const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 export const BULLET_SPEED = 1050;
 export const EXPOSED = 4; // seconds above the radar roof before the batteries fire
 const PI = Math.PI, wrap = (a) => a - 2 * PI * Math.round(a / (2 * PI)), smooth = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
-const X = new V(1, 0, 0), Z = new V(0, 0, 1), _r = new V(), _u = new V(), _f = new V(), POSE = { p: 0, r: 0, y: 0, flap: 0, brake: 0, open: 0 };
+const X = new V(1, 0, 0), Z = new V(0, 0, 1), _r = new V(), _u = new V(), _f = new V(), POSE = { p: 0, r: 0, y: 0, flap: 0, brake: 0, open: 0 }, WHITE = new THREE.Color(0.96, 0.97, 1);
 
 export class Aircraft {
   constructor(g, o) {
     this.g = g; this.isAircraft = true;
+    this.jetId = o.jet ? o.jet.id : 'kestrel';
     this.kind = o.kind || 'fighter'; this.team = o.team; this.isPlayer = !!o.isPlayer;
     this.isMate = !!o.isMate; this.isPilot = this.isPlayer || this.isMate; // the friend in co-op
     this.remote = o.remote || null; this.nid = 0; this.pull = 0; this.god = false; // remote: reports from the device that flies it
@@ -47,6 +49,7 @@ export class Aircraft {
     this.trailColor = o.trailColor || null; this.vapour = [null, null];
     this.role = o.role || 'fighter'; this.protect = o.protect || null; this.prefer = o.prefer || null;
     this.exposed = 0; // seconds spent above the radar roof
+    Object.assign(this, places_(this.jetId)); this.cloud = null; this.trails = [null, null]; this.whirl = [null, null];
     this.downT = 0; this.trace = []; this.traceT = 0; // co-op: seconds until a downed pilot returns; where he flew in the last seconds
     this.waypoints = o.waypoints || null; this.wp = 0; this.arrived = false; this.cruise = o.cruise || 0;
     this.essential = !!o.essential;
@@ -202,6 +205,11 @@ export class Aircraft {
       POSE.flap = Math.max(slow, this.speed < s.corner * 1.25 ? pull * 0.45 : 0); // full flap when slow, manoeuvre flap in a turning fight
       poseJet(this.mesh, POSE, dt);
     }
+    const far = this.isPlayer ? 0 : this.pos.distanceTo(g.camera.position);
+    if (far < 2600) { // vapour clouds, and the bang when the jet breaks the sound barrier
+      if (!this.cloud) this.cloud = new Vapour(this); if (this.cloud.feed(dt) && g.time > 1) { sfx.boom(this.isPlayer ? 0.9 : Math.max(0, 0.7 - far / 3000)); if (this.isPlayer) g.shake = Math.max(g.shake, 0.3); }
+    } else if (this.cloud && this.cloud.mesh) this.cloud.mesh.visible = false;
+    const cold = contrail(this.pos.y); if (cold > 0 || this.trails[0]) for (let i = 0; i < this.exits.length && i < 2; i++) { const e = this.exits[i]; _v.set(e.x, e.y, e.z + 9).applyQuaternion(this.mesh.quaternion).add(this.pos); this.trails[i] = fx.ribbons.feed(this.trails[i], _v.x, _v.y, _v.z, WHITE, cold * 0.5, 7.5, 46, 1.1, 8); }
     this.fxT -= dt;
     if (this.fxT <= 0) {
       this.fxT = this.isPlayer ? 0.03 : 0.07;
@@ -217,6 +225,8 @@ export class Aircraft {
         _v.set(i ? -this.tip[0] : this.tip[0], this.tip[1], this.tip[2] - this.half).applyQuaternion(this.mesh.quaternion).add(this.pos);
         this.vapour[i] = fx.ribbons.feed(this.vapour[i], _v.x, _v.y, _v.z, this.trailColor, a, this.isPlayer ? 1.7 : 1.2);
       }
+      const hard = this.cloud ? Math.max(0, this.cloud.wing - 0.35) : 0; // whirls that roll off the wing roots when it really pulls
+      if (this.isPlayer) for (let i = 0; i < 2; i++) { const r = this.root; _v.set(i ? -r[0] : r[0], r[1] + 0.3, r[2]).applyQuaternion(this.mesh.quaternion).add(this.pos); this.whirl[i] = fx.ribbons.feed(this.whirl[i], _v.x, _v.y, _v.z, WHITE, hard * 0.8, 0.42, 7, 0.3, 1.6); }
     }
   }
 
@@ -238,6 +248,7 @@ export class Aircraft {
     }
   }
   remove() {
+    if (this.cloud) { this.cloud.dispose(); this.cloud = null; }
     if (this.removed) return;
     this.removed = true;
     this.g.scene.remove(this.mesh);

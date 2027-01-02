@@ -88,13 +88,14 @@ const lampMat = new THREE.MeshBasicMaterial({ vertexColors: true, fog: false });
 
 // afterburner plume: white-hot core, orange mantle, standing shock diamonds
 const flameMat = new THREE.ShaderMaterial({
-  uniforms: { uTime: atmosU.uTime }, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false,
+  uniforms: { uTime: atmosU.uTime, uDark: atmosU.uDark }, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false,
   vertexShader: 'varying float vZ, vL, vF; varying vec2 vA; void main(){ vZ=position.z; vL=length(modelMatrix[2].xyz); vA=position.xy; vec4 mv=modelViewMatrix*vec4(position,1.0); vec3 n=normalize(normalMatrix*normal); vF=abs(dot(n,normalize(mv.xyz))); gl_Position=projectionMatrix*mv; }',
-  fragmentShader: `varying float vZ, vL, vF; varying vec2 vA; uniform float uTime;
-    void main(){ float ab=smoothstep(2.0,5.0,vL), z=vZ*vL, t=uTime*38.0, fl=0.86+0.14*sin(t+z*2.3)*sin(t*0.61-z*1.7+atan(vA.y,vA.x)*2.0), d=pow(0.5+0.5*cos(z*3.1-0.5),7.0)*exp(-z*0.24);
-      float body=pow(max(1.0-vZ,0.0),1.25), core=pow(vF,2.2)*pow(max(1.0-vZ*1.25,0.0),0.8);
-      vec3 c=vec3(1.9,0.72,0.20)*body*pow(vF,1.1)*fl+mix(vec3(0.6,0.35,0.2),vec3(3.6,2.5,1.5),ab)*core*fl+vec3(2.6,2.1,1.6)*d*ab*vF*vF+vec3(0.2,0.45,1.5)*exp(-z*1.4)*vF*0.6*ab;
-      gl_FragColor=vec4(c,1.0);
+  fragmentShader: `varying float vZ, vL, vF; varying vec2 vA; uniform float uTime, uDark;
+    void main(){ float ab=smoothstep(2.0,5.0,vL), z=vZ*vL, t=uTime*38.0, fl=0.86+0.14*sin(t+z*2.3)*sin(t*0.61-z*1.7+atan(vA.y,vA.x)*2.0);
+      float gap=1.15+0.10*z, dia=pow(0.5+0.5*cos(6.2832*(z/gap)-0.7),6.0)*exp(-z*0.30), body=pow(max(1.0-vZ,0.0),1.9), core=pow(vF,2.6)*exp(-z*mix(1.6,0.55,ab)), soft=pow(vF,1.5);
+      vec3 hue=mix(mix(vec3(0.55,0.34,1.5),vec3(1.5,0.46,0.62),smoothstep(0.1,1.9,z)),vec3(1.5,0.52,0.13),smoothstep(1.4,4.6,z)); // violet root, rose middle, ember tail
+      vec3 c=mix(vec3(1.5,0.62,0.2)*body*soft*0.9,hue*body*soft*(0.34+0.30*uDark)*fl,ab)+mix(vec3(0.6,0.35,0.2),vec3(1.9,1.35,1.15),ab)*core*fl*0.8+vec3(2.0,1.35,1.3)*dia*ab*pow(vF,3.0)*fl;
+      gl_FragColor=vec4(c*mix(mix(1.0,0.55,ab),1.0,uDark),1.0);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`,
@@ -129,6 +130,19 @@ function markGeometry(F, emblem) {
     if (!F.a.big) { const s0 = F.a.canopy[0][0] * 1.05 + 0.5; for (const sg of [1, -1]) quad('body', 'num', 4, (u, v) => { const s = s0 - sg * u * 0.72, q = F.bf(s), p = ringPoint(q, 1.62 - (v * 0.36) / Math.max(0.3, q[3])); return [sg * (p[0] + 0.012), p[1], s]; }, sg, 0); }
     const mk = ([P, U, I]) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I); g.computeVertexNormals(); return g; };
     return Object.fromEntries(Object.entries(out).filter(([, v]) => v[0].length).map(([k, v]) => [k, mk(v)]));
+  });
+}
+
+// glowing strips that wingmen use to hold formation in the dark: nose sides, rear body and outer fins. Pale green for us, amber for them.
+const stripMats = [0x7dff9c, 0xffa94d].map((h) => new THREE.MeshBasicMaterial({ color: h, fog: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4, visible: false })), stripTone = stripMats.map((m) => m.color.clone());
+export function setDark(d) { stripMats.forEach((m, i) => { m.visible = d > 0.3; m.color.copy(stripTone[i]).multiplyScalar(0.25 + 1.15 * d); }); }
+function stripGeometry(F) {
+  return once('strip' + F.id, () => {
+    const a = F.a, P = [], h2 = a.L / 2, c0 = a.canopy[0][0], c1 = a.canopy[a.canopy.length - 1][0];
+    const side = (s0, s1, y0, y1) => { for (const sg of [1, -1]) for (let i = 0; i < 4; i++) { const A = s0 + ((s1 - s0) * i) / 4, B = s0 + ((s1 - s0) * (i + 1)) / 4, p = [[A, y0], [B, y0], [B, y1], [A, y0], [B, y1], [A, y1]].map(([s, t]) => { const q = ringPoint(F.bf(s), t); return [sg * (q[0] + 0.015), q[1], s - h2]; }); for (const k of sg > 0 ? [0, 1, 2, 3, 4, 5] : [0, 2, 1, 3, 5, 4]) P.push(...p[k]); } };
+    side(c0 - 1.15, c0 - 0.1, 1.36, 1.56); side(Math.min(c1 + 0.9, a.L * 0.62), Math.min(c1 + 2.3, a.L * 0.72), 1.28, 1.42);
+    for (const f of (a.fins || []).slice(0, 1)) for (const sg of f.x ? [1, -1] : [1, -1]) { const H = f.st[f.st.length - 1][0], c = (f.cant * Math.PI) / 180, h0 = H * 0.70, r = wingAt(f.st, h0), s0 = r[1] + (r[2] - r[1]) * 0.18, s1 = r[1] + (r[2] - r[1]) * 0.62, t = foilY(r, (s0 + s1) / 2) + 0.02, at = (h, s) => [sg * (f.x + Math.sin(c) * h + Math.cos(c) * t), f.y + Math.cos(c) * h - Math.sin(c) * t, s - h2], p = [at(h0, s0), at(h0, s1), at(h0 + 0.13, s1), at(h0 + 0.13, s0)]; for (const k of sg > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]) P.push(...p[k]); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); return g;
   });
 }
 
@@ -169,7 +183,7 @@ export function poseJet(mesh, c, dt) {
 // plume and engine glow; heat 0..1 is throttle, ab = afterburner lit
 export function burnJet(mesh, heat, ab, flick = 0) {
   const R = mesh.rig, o = R.parts.length ? R.open : 0.6;
-  for (const f of R.flames) f.scale.set(...(f.flat ? (ab ? [1, 1.05 + 0.6 * o] : [0.7, 0.7]) : ab ? [0.92 + 0.36 * o, 0.92 + 0.36 * o] : [0.62, 0.62]), ab ? 7.5 + flick * 1.2 : 0.3 + heat * 1.3);
+  for (const f of R.flames) f.scale.set(...(f.flat ? (ab ? [1, 1.05 + 0.6 * o] : [0.7, 0.7]) : ab ? [0.92 + 0.36 * o, 0.92 + 0.36 * o] : [0.62, 0.62]), ab ? 7.2 + 1.6 * atmosU.uDark.value + flick * 1.1 : 0.3 + heat * 1.3);
   if (R.parts.length) { const g = ab ? 3.4 : 0.35 + heat * 1.1; glowLive.color.setRGB(g, g * 0.36, g * 0.11); }
 }
 // keeps a cloned jet (the hangar floor reflection) in the same pose
@@ -197,6 +211,7 @@ export function buildJet(jet, look = {}) {
     const enemy = !!look.enemy, num = look.num || String(10 + ((id.charCodeAt(0) * 7 + id.length * 13) % 89)), em = look.emblem && look.emblem !== 'none' ? look.emblem : null;
     const M = markGeometry(F, em), mm = markMaterial(num, lum(colors[0]) < 0.36, enemy, em, hi);
     for (const [k, g] of Object.entries(M)) put(g, mm, k === 'wingR' && mounts.swR ? 'swR' : k === 'wingL' && mounts.swL ? 'swL' : mounts[k] ? k : '');
+    if (!F.a.big) put(stripGeometry(F), stripMats[enemy ? 1 : 0]);
     if (hi) for (const [x, y, z, red] of F.lights) { const g = once('lamp' + red, () => { const q = new THREE.SphereGeometry(0.055, 8, 6), n = q.attributes.position.count, c = new Float32Array(n * 3); for (let i = 0; i < n; i++) c.set(red ? [3, 0.15, 0.1] : [0.1, 2.6, 0.7], i * 3); q.setAttribute('color', new THREE.BufferAttribute(c, 3)); return q; }), o = put(g, lampMat, mounts.swR ? (red ? 'swL' : 'swR') : ''); o.position.x += x; o.position.y += y; o.position.z += z - h2; }
   }
   for (const e of F.exits) { const on = mounts[e.tag] ? e.tag : '', f = put(flameGeo(e.rx * (e.fan ? 0.7 : 1), e.ry * (e.fan ? 0.7 : 1)), flameMat, on); f.position.x += e.x; f.position.y += e.y; f.position.z += e.z; f.scale.z = 0.01; f.flat = e.rx > e.ry * 1.5; rig.flames.push(f); }

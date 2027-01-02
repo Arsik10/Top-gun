@@ -91,7 +91,7 @@ class Particles {
 }
 
 // Wingtip vapour: every trail is a continuous camera-facing strip, all of them in one mesh and one draw call.
-const RIBS = 30, RPTS = 48;
+const RIBS = 46, RPTS = 48;
 class Ribbons {
   constructor(scene) {
     const nv = RIBS * RPTS * 2, side = new Float32Array(nv), idx = new Uint16Array(RIBS * (RPTS - 1) * 6);
@@ -116,12 +116,12 @@ class Ribbons {
     this.list = []; this.t = 0;
   }
   // moves the live end of a trail to (x, y, z); a = strength there, 0 = none. Returns the trail to pass in next time.
-  feed(o, x, y, z, c, a, life) {
-    if (!o || o.dead) { if (a <= 0 || this.list.length >= RIBS) return null; o = { p: new Float32Array(RPTS * 5), n: 0, r: c.r, g: c.g, b: c.b, life, dead: false }; this.list.push(o); }
+  feed(o, x, y, z, c, a, life, gap = 9, width = 0.16, grow = 1.15) { // gap: metres between the points that stay behind
+    if (!o || o.dead) { if (a <= 0 || this.list.length >= RIBS) return null; o = { p: new Float32Array(RPTS * 5), n: 0, r: c.r, g: c.g, b: c.b, life, dead: false, gap: gap * gap, w: width, grow }; this.list.push(o); }
     const p = o.p; let n = o.n;
     if (n >= 2) { // the last point rides on the wingtip until it is far enough from the one before
       const i = (n - 1) * 5, j = i - 5, dx = p[i] - p[j], dy = p[i + 1] - p[j + 1], dz = p[i + 2] - p[j + 2];
-      if (dx * dx + dy * dy + dz * dz < 81 || (a <= 0 && p[j + 3] <= 0)) { p[i] = x; p[i + 1] = y; p[i + 2] = z; p[i + 3] = a; p[i + 4] = 0; return o; }
+      if (dx * dx + dy * dy + dz * dz < o.gap || (a <= 0 && p[j + 3] <= 0)) { p[i] = x; p[i + 1] = y; p[i + 2] = z; p[i + 3] = a; p[i + 4] = 0; return o; }
       if (n === RPTS) { p.copyWithin(0, 5); n--; }
     }
     p.set([x, y, z, a, 0], n * 5); o.n = n + 1; return o;
@@ -137,7 +137,7 @@ class Ribbons {
       for (let i = 0; i < RPTS; i++) {
         const q = Math.min(i, o.n - 1), e = q * 5, f = Math.min(q + 1, o.n - 1) * 5, b = Math.max(q - 1, 0) * 5, x = p[e], y = p[e + 1], z = p[e + 2];
         const tx = p[f] - p[b], ty = p[f + 1] - p[b + 1], tz = p[f + 2] - p[b + 2], vx = x - cam.x, vy = y - cam.y, vz = z - cam.z;
-        let nx = ty * vz - tz * vy, ny = tz * vx - tx * vz, nz = tx * vy - ty * vx; const l = Math.hypot(nx, ny, nz) || 1, age = p[e + 4], w = Math.max(0.16 + 1.15 * age, Math.hypot(vx, vy, vz) * 0.0011) / l;
+        let nx = ty * vz - tz * vy, ny = tz * vx - tx * vz, nz = tx * vy - ty * vx; const l = Math.hypot(nx, ny, nz) || 1, age = p[e + 4], w = Math.max(o.w + o.grow * age, Math.hypot(vx, vy, vz) * 0.0011) / l;
         nx *= w; ny *= w; nz *= w; const v = (base + i * 2) * 3, c = (base + i * 2) * 4, a = p[e + 3] * (1 - age) * (1 - age);
         pos[v] = x - nx; pos[v + 1] = y - ny; pos[v + 2] = z - nz; pos[v + 3] = x + nx; pos[v + 4] = y + ny; pos[v + 5] = z + nz;
         col[c] = col[c + 4] = o.r; col[c + 1] = col[c + 5] = o.g; col[c + 2] = col[c + 6] = o.b; col[c + 3] = col[c + 7] = a;

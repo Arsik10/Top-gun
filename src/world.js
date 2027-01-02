@@ -118,6 +118,9 @@ varying vec3 vWN, vN1; varying vec3 vOcc;
 varying float vVol;
 #endif
 vec3 tN; float tRough, tSun;
+#ifdef NIGHT
+uniform sampler2D uTown; uniform vec2 uTownH; vec3 tLamps;
+#endif
 vec3 terrain(){
   vec3 P=vWPos, N=normalize(vWN); float dist=length(P-cameraPosition), near=1.0-smoothstep(120.0,900.0,dist), mid=1.0-smoothstep(1800.0,7000.0,dist);
   vec3 n1=vN1; vec4 n2=texture2D(uNoise,P.xz/760.0+0.37);
@@ -159,6 +162,9 @@ vec3 terrain(){
   tN=normalize(N+up);
 #else
   tN=N;
+#endif
+#ifdef NIGHT
+  { float reg=smoothstep(0.50,0.64,n1.g+(n2.r-0.5)*0.12)*(1.0-smoothstep(0.045,0.11,slope))*smoothstep(uTownH.x,uTownH.x+14.0,P.y)*(1.0-smoothstep(uTownH.y,uTownH.y+120.0,P.y)); tLamps=reg>0.0?texture2D(uTown,P.xz/1900.0).rgb*reg*5.5:vec3(0.0); }
 #endif
   tRough=mix(mix(0.95,0.8,rock),0.55,high);
   return c;
@@ -304,6 +310,7 @@ export class World {
     const mat = new THREE.MeshLambertMaterial({ vertexColors: !full }), volc = this.mapId === 'canyon' && full; this.baseGlow = { value: 0 }; // floodlights of the crater base
     mat.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, cloudU, { uGlow: this.baseGlow, uC: { value: L.c.map((h) => new THREE.Color(h)) }, uHgt: { value: new THREE.Vector4(...L.h) }, uSlp: { value: new THREE.Vector4(...L.s) } });
+      if (full && this.tod.night) Object.assign(s.uniforms, { uTown: { value: bakeTexture(this.renderer, 'town') }, uTownH: { value: new THREE.Vector2(...{ islands: [14, 190], desert: [120, 400], mountains: [170, 560], canyon: [880, 1120] }[this.mapId]) } });
       if (full && gfx.maps) Object.assign(s.uniforms, { uGround: { value: bakeTexture(this.renderer, 'ground') }, uRock: { value: bakeTexture(this.renderer, 'rock') } });
       // slow-changing terms (haze, cloud shadow, kilometre-scale noise) are evaluated per vertex: the ground fills the screen, so this is where heat is saved
       s.vertexShader = 'uniform sampler2D uNoise; attribute vec2 aOcc; varying vec3 vOcc; varying vec3 vWN, vN1;' + (volc ? ' varying float vVol;' : '') + '\n' + s.vertexShader.replace('#include <common>', '#include <common>\n' + CLOUD_COV)
@@ -311,14 +318,14 @@ export class World {
       s.fragmentShader = s.fragmentShader
         .replace('void main() {', (full ? TERRAIN_FS : 'varying vec3 vWN; varying vec3 vOcc;') + '\nvoid main() {')
         .replace('#include <common>', '#include <common>\nuniform sampler2D uNoise;' + (volc ? 'uniform float uGlow;' : ''))
-        .replace('#include <map_fragment>', full ? 'diffuseColor.rgb = terrain();' + (volc ? `\n{ vec2 k=vWPos.xz-vec2(${CRATER.x.toFixed(1)},${CRATER.z.toFixed(1)}); totalEmissiveRadiance+=diffuseColor.rgb*vec3(5.2,3.1,1.45)*uGlow*exp(-dot(k,k)/110000.0); }` : '') : 'diffuseColor.rgb *= 0.75+0.5*texture2D(uNoise,vWPos.xz/900.0).g;')
+        .replace('#include <map_fragment>', full ? 'diffuseColor.rgb = terrain();' + (this.tod.night ? '\ntotalEmissiveRadiance+=tLamps;' : '') + (volc ? `\n{ vec2 k=vWPos.xz-vec2(${CRATER.x.toFixed(1)},${CRATER.z.toFixed(1)}); totalEmissiveRadiance+=diffuseColor.rgb*vec3(5.2,3.1,1.45)*uGlow*exp(-dot(k,k)/110000.0); }` : '') : 'diffuseColor.rgb *= 0.75+0.5*texture2D(uNoise,vWPos.xz/900.0).g;')
         .replace('#include <normal_fragment_maps>', full ? 'normal = normalize((viewMatrix*vec4(tN,0.0)).xyz);' : '')
         .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
           reflectedLight.directDiffuse*=vOcc.x*vOcc.z; reflectedLight.indirectDiffuse*=vOcc.y;`);
     };
     if (full) mat.defines = { ...(gfx.maps ? { MAPS: '' } : {}), ...(gfx.q >= 2 ? { FINE: '' } : {}), ...(gfx.parallax && gfx.maps ? { POM: '' } : {}) };
-    if (volc) mat.defines = { ...mat.defines, VOLCANO: '' };
-    return patchAtmos(mat, 'ground' + full + !!gfx.shadow + volc, true);
+    if (volc) mat.defines = { ...mat.defines, VOLCANO: '' }; if (full && this.tod.night) mat.defines = { ...mat.defines, NIGHT: '' };
+    return patchAtmos(mat, 'ground' + full + !!gfx.shadow + volc + !!this.tod.night, true);
   }
 
   buildWater(y, ex, ez) {
