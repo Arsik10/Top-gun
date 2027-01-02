@@ -273,7 +273,7 @@ class App {
   }
 
   draw(scene, camera, game, dt) {
-    if (game) game.world.renderReflection(this.renderer, scene, camera);
+    if (game) { game.world.deck.render(this.renderer, camera); game.world.renderReflection(this.renderer, scene, camera); }
     if (this.post) this.post.render(scene, camera, game, dt);
     else { this.renderer.toneMappingExposure = filmExposure(game && game.world.todId); this.renderer.render(scene, camera); }
   }

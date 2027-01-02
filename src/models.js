@@ -53,7 +53,7 @@ function skinMaterial(id, colors, pat, hi) {
   const shiny = SHINY.has(colors[0]), gloss = GLOSSY.has(pat) || shiny, phys = gfx.paint && gfx.q >= 2 && hi;
   const m = new (phys ? THREE.MeshPhysicalMaterial : THREE.MeshStandardMaterial)({ map: tex, roughness: gloss ? 0.36 : 0.6, metalness: shiny ? 0.8 : gloss ? 0.35 : 0.25, side: THREE.DoubleSide });
   if (phys) { m.clearcoat = gloss ? 1 : 0.22; m.clearcoatRoughness = gloss ? 0.06 : 0.38; }
-  m.defines = { ...m.defines, ...(gfx.maps ? { RELIEF: '' } : {}), ...(gfx.paint ? { FLAKE: gloss ? '0.16' : '0.045' } : {}) };
+  m.defines = { ...m.defines, ...(gfx.maps ? { RELIEF: '' } : {}), ...(gfx.paint ? { FLAKE: gloss ? '0.12' : '0.018' } : {}) };
   m.onBeforeCompile = (s) => {
     s.uniforms.uSkin = { value: skinTexture() };
     s.vertexShader = 'varying vec3 vOP;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvOP=position;');
@@ -62,7 +62,7 @@ function skinMaterial(id, colors, pat, hi) {
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=clamp(roughnessFactor*(0.78+0.5*rv_)+(0.7-hgt_)*0.25,0.05,1.0);')
       .replace('#include <normal_fragment_maps>', `
         #ifdef RELIEF // panel gaps and rivets are pressed into the surface from the height stored beside the paint
-          { float df_=1.0-smoothstep(45.0,170.0,length(vViewPosition)); if(df_>0.0){ vec2 dh_=vec2(texture2D(map,vMapUv+dFdx(vMapUv)).a-hgt_,texture2D(map,vMapUv+dFdy(vMapUv)).a-hgt_)*0.035*df_;
+          { float df_=1.0-smoothstep(45.0,170.0,length(vViewPosition)); if(df_>0.0){ vec2 dh_=vec2(texture2D(map,vMapUv+dFdx(vMapUv)).a-hgt_,texture2D(map,vMapUv+dFdy(vMapUv)).a-hgt_)*0.019*df_;
             vec3 sx_=dFdx(-vViewPosition), sy_=dFdy(-vViewPosition), r1_=cross(sy_,normal), r2_=cross(normal,sx_); float dt_=dot(sx_,r1_)*faceDirection; vec3 gr_=sign(dt_)*(dh_.x*r1_+dh_.y*r2_); normal=normalize(abs(dt_)*normal-gr_); } }
         #endif
         #ifdef FLAKE

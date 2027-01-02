@@ -1,5 +1,6 @@
 // Shared graphics toolkit: effect presets, atmosphere, GPU-baked textures and shader patches.
 import * as THREE from 'three';
+import { WAVES } from './water.js';
 
 // ------------------------------------------------------------------ effect switches
 // min = lowest quality preset (0 Low, 1 Medium, 2 High) that turns the effect on by default.
@@ -30,6 +31,21 @@ export function resolveFx(settings) {
 export const gfx = { q: 1, post: false };
 export function setGfx(settings) { for (const k of Object.keys(gfx)) delete gfx[k]; Object.assign(gfx, resolveFx(settings)); return gfx; }
 
+// ------------------------------------------------------------------ times of day
+// dir: where the light comes from. pal: sky colours zenith, middle, horizon, horizon below the sun, horizon opposite; palK: how much they replace the computed scattering.
+// light: hue of the sunlight (computed if missing), lum: its strength in the shaders. cir: high cirrus [colour, strength, cover]. puff: clouds in the light and in the shade. amb: skylight on matte things.
+const D = Math.PI / 180;
+const T = (az, el, o) => ({ dir: [Math.cos(el * D) * Math.cos(az * D), Math.sin(el * D), Math.cos(el * D) * Math.sin(az * D)], lum: 1, grey: 0, ...o });
+export const TIMES = {
+  day: T(37, 46, { gain: 8.5, sun: 3.3, haze: 0.95, mie: 1, exp: 1.16, lift: [0.0, 0.004, 0.012], gainC: [1.02, 1.0, 0.98], sat: 1.14, con: 0.26, amb: 1.25, ambC: 0xbfd3ee, pal: [0x12489c, 0x4f90d6, 0xbcd6ea, 0xfff0d8, 0xa9c4e2], puff: [0xeef1f4, 0x8296b8], palK: 0.6, cir: [0xffffff, 0.5, 0.62] }),
+  dawn: T(27, 7.5, { gain: 9, sun: 4.2, haze: 0.72, mie: 1.3, exp: 1.02, lift: [0.014, 0.006, 0.026], gainC: [1.05, 1.0, 0.97], sat: 1.14, con: 0.22, amb: 1.2, ambC: 0xc3b9dc, light: [1.0, 0.72, 0.52], pal: [0x2450a4, 0x7792cc, 0xe8a894, 0xffbd84, 0xa98fc4], puff: [0xffdcc8, 0x9a86c4], palK: 0.84, cir: [0xff9f88, 0.85, 0.44] }),
+  dusk: T(200, 5, { gain: 8.5, sun: 4.6, haze: 0.62, mie: 1.4, exp: 1.02, lift: [0.014, 0.004, 0.030], gainC: [1.05, 0.98, 0.98], sat: 1.08, con: 0.26, amb: 1.05, ambC: 0x9d9ac6, light: [1.0, 0.62, 0.34], pal: [0x0d2656, 0x3a5c92, 0xd8795a, 0xff8c48, 0x78609a], puff: [0xffb88a, 0x5f5488], palK: 0.9, cir: [0xff9560, 0.9, 0.40] }),
+  ember: T(214, 2.6, { gain: 8, sun: 4.4, haze: 0.5, mie: 1.5, exp: 1.04, lift: [0.018, 0.003, 0.030], gainC: [1.06, 0.97, 0.95], sat: 1.06, con: 0.3, amb: 0.72, ambC: 0x746a9c, light: [1.0, 0.42, 0.18], lum: 0.92, pal: [0x050b22, 0x1f2652, 0xa83f2a, 0xe8642a, 0x3a2b56], puff: [0xe25f3e, 0x34244c], palK: 0.96, cir: [0xb84a3c, 0.85, 0.44] }),
+  overcast: T(45, 48, { gain: 9, sun: 1.5, haze: 1.8, mie: 3, grey: 0.82, exp: 1.02, lift: [0.004, 0.008, 0.014], gainC: [0.98, 1.0, 1.03], sat: 0.95, con: 0.2, amb: 2.1, ambC: 0xc6d0da, pal: [0x9fb0c0, 0xb4c0ca, 0xc6ccd0, 0xd8d8d4, 0xb8c2ca], puff: [0xe6eaee, 0x98a3ae], palK: 0.0, cir: [0xd8dee4, 0.3, 0.5] }),
+  night: T(140, 34, { gain: 1.2, sun: 3.0, haze: 0.6, mie: 1, exp: 1.3, lift: [0.002, 0.006, 0.022], gainC: [0.98, 1.0, 1.05], sat: 0.9, con: 0.24, amb: 0.5, ambC: 0x5f7bb4, light: [0.74, 0.86, 1.0], lum: 0.30, pal: [0x050a1c, 0x0d1a3a, 0x22385e, 0x3c5a84, 0x14223f], puff: [0x5d73a0, 0x0e1830], palK: 1.0, cir: [0x8ea6cc, 0.28, 0.46], night: true }),
+};
+export const LOOK_IDS = Object.keys(TIMES);
+
 // ------------------------------------------------------------------ film look (shared by both render paths)
 export const FILM = /* glsl */`
 vec3 filmTone(vec3 c){ // ACES fit (Narkowicz)
@@ -45,22 +61,9 @@ vec3 filmGrade(vec3 c, vec3 lift, vec3 gain, float sat, float con){
 THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace(
   /vec3 CustomToneMapping\( vec3 color \) \{[^}]*\}/,
   // the exposure uniform also carries which look to use: value = look*10 + exposure (0 = no grade)
-  `${FILM}\nvec3 CustomToneMapping( vec3 color ) { float k=floor(toneMappingExposure/10.0); vec3 c=filmTone(color*(toneMappingExposure-k*10.0)); if(k<0.5) return c;
-    if(k<1.5) return filmGrade(c,vec3(0.004,0.008,0.016),vec3(1.02,1.0,0.98),1.1,0.22); if(k<2.5) return filmGrade(c,vec3(0.0,0.004,0.012),vec3(1.02,1.0,0.98),1.12,0.25);
-    if(k<3.5) return filmGrade(c,vec3(0.010,0.006,0.020),vec3(1.05,1.0,0.95),1.12,0.22); if(k<4.5) return filmGrade(c,vec3(0.012,0.004,0.026),vec3(1.06,0.98,0.95),1.15,0.25);
-    return filmGrade(c,vec3(0.004,0.008,0.014),vec3(0.98,1.0,1.03),0.95,0.2); }`);
-const LOOKS = ['', 'day', 'dawn', 'dusk', 'overcast'];
-export function filmExposure(todId) { const e = todId ? TIMES[todId].exp : 1; return gfx.grade ? (todId ? LOOKS.indexOf(todId) + 1 : 1) * 10 + e : e; }
-
-// ------------------------------------------------------------------ times of day
-const D = Math.PI / 180;
-const T = (az, el, o) => ({ dir: [Math.cos(el * D) * Math.cos(az * D), Math.sin(el * D), Math.cos(el * D) * Math.sin(az * D)], ...o });
-export const TIMES = {
-  day: T(37, 52, { gain: 8.5, sun: 3.3, haze: 1, mie: 1, grey: 0, cover: 0.44, exp: 1.18, lift: [0.0, 0.004, 0.012], gainC: [1.02, 1.0, 0.98], sat: 1.12, con: 0.25 }),
-  dawn: T(27, 13, { gain: 9.5, sun: 4.0, haze: 1.2, mie: 1.4, grey: 0, cover: 0.46, exp: 1.05, lift: [0.010, 0.006, 0.020], gainC: [1.05, 1.0, 0.95], sat: 1.12, con: 0.22 }),
-  dusk: T(200, 8, { gain: 8.5, sun: 4.6, haze: 1.3, mie: 1.5, grey: 0, cover: 0.44, exp: 1.08, lift: [0.012, 0.004, 0.026], gainC: [1.06, 0.98, 0.95], sat: 1.15, con: 0.25 }),
-  overcast: T(45, 48, { gain: 9, sun: 1.5, haze: 1.9, mie: 3, grey: 0.82, cover: 0.62, exp: 1.02, lift: [0.004, 0.008, 0.014], gainC: [0.98, 1.0, 1.03], sat: 0.95, con: 0.2 }),
-};
+  `${FILM}\nvec3 CustomToneMapping( vec3 color ) { float k=floor(toneMappingExposure/10.0); vec3 c=filmTone(color*(toneMappingExposure-k*10.0)); if(k<0.5) return c; if(k<1.5) return filmGrade(c,vec3(0.004,0.008,0.016),vec3(1.02,1.0,0.98),1.1,0.22);
+    ${LOOK_IDS.map((id, i) => { const t = TIMES[id], v = (a) => `vec3(${a.map((x) => x.toFixed(3)).join()})`; return `if(k<${i + 2}.5) return filmGrade(c,${v(t.lift)},${v(t.gainC)},${t.sat.toFixed(3)},${t.con.toFixed(3)});`; }).join('\n    ')} return c; }`);
+export function filmExposure(todId) { const e = todId ? TIMES[todId].exp : 1; return gfx.grade ? (todId ? LOOK_IDS.indexOf(todId) + 2 : 1) * 10 + e : e; }
 
 // ------------------------------------------------------------------ atmosphere: Rayleigh/Mie/ozone single scattering
 const RAY = [5.8e-6, 13.5e-6, 33.1e-6], OZ = [0.65e-6, 1.88e-6, 0.085e-6], MIE = 4e-6, RE = 6371000, RT = 6451000;
@@ -68,6 +71,11 @@ export const atmosU = {
   uSky: { value: null }, uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(1, 1, 1) },
   uSunAz: { value: 0 }, uHaze: { value: new THREE.Vector3(1 / 15000, 1 / 1900, 0) }, uTime: { value: 0 },
 };
+export function sunLight(t) { // colour and strength of the light that reaches the jets, 0..1
+  if (t.light) return t.light.map((v) => v * t.lum);
+  const tr = sunTransmittance(t.dir, t.mie), pk = Math.max(...tr), w = [0.95, 0.98, 1.0]; // the hue of real extinction, softened so that whites stay readable
+  return tr.map((v, i) => { const h = Math.pow(v / pk, 0.62); return (h + (w[i] - h) * t.grey) * t.lum; });
+}
 function sunTransmittance(dir, mie) { // colour of sunlight that reaches 1 km altitude
   const o = [0, RE + 1000, 0], b = o[1] * dir[1], t = -b + Math.sqrt(b * b - (o[1] * o[1] - RT * RT));
   let dr = 0, dm = 0, dz = 0; const n = 40, ds = t / n;
@@ -90,7 +98,7 @@ export function blit(renderer, material, target) {
   renderer.setRenderTarget(prev); renderer.autoClear = ac;
 }
 const SKY_FS = /* glsl */`
-varying vec2 vUv; uniform float uEl, uMie, uGain, uGrey; uniform vec3 uGround;
+varying vec2 vUv; uniform float uEl, uMie, uGain, uGrey, uPalK; uniform vec3 uGround, uPal[5];
 const float RE=6371000.0, RT=6451000.0; const vec3 BR=vec3(5.8e-6,13.5e-6,33.1e-6), BO=vec3(0.65e-6,1.88e-6,0.085e-6); const float BM=4e-6;
 vec2 sph(vec3 o, vec3 d, float r){ float b=dot(o,d), c=dot(o,o)-r*r, h=b*b-c; if(h<0.0) return vec2(1e9,-1e9); h=sqrt(h); return vec2(-b-h,-b+h); }
 vec3 dens(vec3 p){ float h=length(p)-RE; return vec3(exp(-h/8000.0), exp(-h/1200.0), max(0.0,1.0-abs(h-25000.0)/15000.0)); }
@@ -113,19 +121,21 @@ void main(){
   if(hit) c+=ext(od)*uGround*uGain*0.05*max(sin(uEl),0.12);
   c*=mix(vec3(1.0),vec3(1.06,0.93,1.07),smoothstep(0.5,0.0,abs(d.y))); // multiple scattering takes the green out of the horizon
   float l=dot(c,vec3(0.2126,0.7152,0.0722)); c=mix(c, vec3(0.93,0.98,1.05)*(0.35*l+0.42)*(0.75+0.25*d.y), uGrey);
+  { float y=max(d.y,0.0), ca=dot(normalize(d.xz+vec2(1e-5,0.0)),vec2(1.0,0.0)), su=0.5+0.5*ca; // chosen colours over the computed ones
+    vec3 p=mix(uPal[2],uPal[1],smoothstep(0.02,0.34,y)); p=mix(p,uPal[0],smoothstep(0.22,0.92,y));
+    p=mix(p,uPal[3]*1.1,exp(-y*6.5)*su*su*su*0.9); p=mix(p,uPal[4],exp(-pow((y-0.07)*8.0,2.0))*(1.0-su)*(1.0-su)*0.85); p*=1.0+0.35*exp(-y*18.0)*su*su*su;
+    c=mix(c,p,uPalK); }
   gl_FragColor=vec4(c,1.0);
 }`;
 let skyRT = null;
 export function setAtmosphere(renderer, tod, ground) {
   if (!skyRT) skyRT = new THREE.WebGLRenderTarget(256, 160, { type: THREE.HalfFloatType, wrapS: THREE.RepeatWrapping, minFilter: THREE.LinearFilter, depthBuffer: false, generateMipmaps: false });
   const el = Math.asin(tod.dir[1]);
-  const m = fsMaterial(SKY_FS, { uEl: { value: el }, uMie: { value: tod.mie }, uGain: { value: tod.gain }, uGrey: { value: tod.grey }, uGround: { value: new THREE.Color(ground) } });
+  const m = fsMaterial(SKY_FS, { uEl: { value: el }, uMie: { value: tod.mie }, uGain: { value: tod.gain }, uGrey: { value: tod.grey }, uGround: { value: new THREE.Color(ground) }, uPalK: { value: tod.palK }, uPal: { value: tod.pal.map((h) => new THREE.Color(h)) } });
   blit(renderer, m, skyRT); m.dispose();
-  const tr = sunTransmittance(tod.dir, tod.mie), pk = Math.max(...tr);
   atmosU.uSky.value = skyRT.texture;
   atmosU.uSunDir.value.set(...tod.dir); atmosU.uSunAz.value = Math.atan2(tod.dir[2], tod.dir[0]);
-  // keep the hue of real extinction but normalise brightness, then soften it a little so whites stay readable
-  atmosU.uSunCol.value.setRGB(...tr.map((v) => Math.pow(v / pk, 0.62))).lerp(new THREE.Color(0.95, 0.98, 1.0), tod.grey);
+  atmosU.uSunCol.value.setRGB(...sunLight(tod));
   atmosU.uHaze.value.set(tod.haze / 21000, 1 / 2100, tod.grey);
 }
 export const ATMOS = /* glsl */`
@@ -169,7 +179,7 @@ export function patchAtmos(mat, key = '', perVertex = false) { // perVertex: haz
 }
 
 // ------------------------------------------------------------------ GPU-baked tileable textures
-const TILE = /* glsl */`
+export const TILE = /* glsl */`
 varying vec2 vUv; uniform float uSeed;
 float h1(vec2 p){ vec3 q=fract(vec3(p.xyx)*0.1031+uSeed*0.017); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
 vec2 h2(vec2 p){ return vec2(h1(p),h1(p+71.7)); }
@@ -183,20 +193,19 @@ const NORMAL_MAIN = (amp) => `void main(){ float e=1.0/512.0; float c=H(vUv), x=
 const BAKES = { // rg = normal, b = height, a = roughness / cavity
   ground: TILE + `float H(vec2 u){ float a=fbm(u,6.0), b=1.0-smoothstep(0.0,0.5,cell(u+a*0.05,22.0).x); return a*0.75+b*0.18+fbm(u+0.3,40.0)*0.16; } float R(vec2 u,float c){ return 0.7+0.3*fbm(u,18.0); }` + NORMAL_MAIN(14),
   rock: TILE + `float H(vec2 u){ vec2 w=u+vec2(fbm(u,5.0),fbm(u+0.5,5.0))*0.10; vec2 c=cell(w,7.0), d=cell(w+0.2,19.0); float k=smoothstep(0.0,0.10,c.y-c.x)*0.35+smoothstep(0.0,0.14,d.y-d.x)*0.16; return k+fbm(u,9.0)*0.5; } float R(vec2 u,float c){ return smoothstep(0.2,0.75,c); }` + NORMAL_MAIN(11),
-  water: TILE + `float H(vec2 u){ float a=1.0-abs(2.0*fbm(u,5.0)-1.0), b=1.0-abs(2.0*fbm(u+0.37,9.0)-1.0); return a*a*0.55+b*b*0.35; } float R(vec2 u,float c){ return c; }` + NORMAL_MAIN(9),
+  water: WAVES,
   noise: TILE + `void main(){ vec2 u=vUv; float a=fbm(u,4.0),b=fbm(u+0.31,8.0),c=fbm(u+0.67,16.0); vec2 w=cell(u+a*0.08,9.0); gl_FragColor=vec4(a,b,c,1.0-w.x); }`,
-  // four cloud shapes in one atlas: r = density, g = light reaching that point from above
-  cloud: TILE + `float dn(vec2 u,float s){ vec2 c=(u-0.5)*vec2(1.0,1.75)+vec2(0.0,0.16); float n=fbm(u*0.5+s,7.0), b=0.0;
-      for(int i=0;i<7;i++){ vec2 q=vec2((float(i)-3.0)*0.115,-0.02+0.07*h1(vec2(float(i),s*9.0))); b=max(b,1.0-length((u-0.5)-q)/(0.10+0.13*h1(vec2(s*7.0,float(i))))*1.0); }
-      return smoothstep(0.02,0.42,b*1.15+(n-0.5)*1.15-0.12)*smoothstep(0.5,0.40,length(u-0.5))*smoothstep(0.16,0.34,u.y+(n-0.5)*0.12); }
-    void main(){ vec2 t=vUv*2.0; float s=floor(t.x)+floor(t.y)*2.0+1.0; vec2 u=fract(t); float d=dn(u,s), o=0.0; for(int i=1;i<9;i++) o+=dn(u+vec2(0.0,0.03*float(i)),s); gl_FragColor=vec4(d,exp(-o*0.30),fbm(u,12.0),1.0); }`,
+  cirrus: TILE + `float v2(vec2 p,vec2 f){ vec2 i=floor(p),u=fract(p); u=u*u*(3.0-2.0*u); return mix(mix(h1(mod(i,f)),h1(mod(i+vec2(1,0),f)),u.x),mix(h1(mod(i+vec2(0,1),f)),h1(mod(i+vec2(1,1),f)),u.x),u.y); }
+    float f2(vec2 u,vec2 f){ float s=0.0,a=0.5; for(int i=0;i<5;i++){ s+=a*v2(u*f,f); f*=2.0; a*=0.52; } return s; }
+    void main(){ vec2 u=vUv; float bend=fbm(u,3.0); vec2 w=u+vec2(0.05*fbm(u+0.4,4.0),0.16*bend); float a=f2(w,vec2(4.0,26.0)), b=f2(w+0.3,vec2(9.0,48.0));
+      vec2 m=u+vec2(0.10*bend,0.03*fbm(u+0.7,6.0)); float rip=f2(m,vec2(46.0,14.0)); gl_FragColor=vec4(a*0.62+b*0.42,rip,fbm(u+0.13,3.0),1.0); }`,
 };
 const baked = {};
 export function bakeTexture(renderer, id) {
   if (baked[id]) return baked[id].texture;
   const size = id === 'noise' ? 256 : 512;
   const rt = (baked[id] = new THREE.WebGLRenderTarget(size, size, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter }));
-  if (id !== 'cloud') rt.texture.wrapS = rt.texture.wrapT = THREE.RepeatWrapping;
+  rt.texture.wrapS = rt.texture.wrapT = THREE.RepeatWrapping;
   rt.texture.anisotropy = gfx.q >= 2 ? 4 : 1;
   const m = fsMaterial('precision highp float;\n' + BAKES[id], { uSeed: { value: id.length } });
   blit(renderer, m, rt); m.dispose();

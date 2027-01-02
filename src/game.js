@@ -84,7 +84,7 @@ export class Game {
     this.settings = save.s.settings; this.cheats = save.s.cheats;
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 2, 300000);
-    this.world = new World(this.scene, mission.map, mission.tod, mission.seed || 7, this.settings.quality, renderer);
+    this.world = new World(this.scene, mission.map, mission.tod, mission.seed || 7, this.settings.quality, renderer, mission.sky);
     if (renderer) this.world.makeEnvironment(renderer);
     this.fx = new FX(this.scene, this.settings.quality);
     this.aircraft = []; this.grounds = []; this.missiles = []; this.bombs = []; this.flares = []; this.smokers = [];
