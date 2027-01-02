@@ -10,6 +10,7 @@ const Y = new V(0, 1, 0);
 const _q = new THREE.Quaternion(), _e = new THREE.Euler(), _v = new V(), _v2 = new V(), _v3 = new V();
 export const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 export const BULLET_SPEED = 1050;
+export const EXPOSED = 4; // seconds above the radar roof before the batteries fire
 const PI = Math.PI, wrap = (a) => a - 2 * PI * Math.round(a / (2 * PI)), smooth = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
 const X = new V(1, 0, 0), Z = new V(0, 0, 1), _r = new V(), _u = new V(), _f = new V(), POSE = { p: 0, r: 0, y: 0, flap: 0, brake: 0, open: 0 };
 
@@ -43,6 +44,7 @@ export class Aircraft {
     g.scene.add(this.mesh);
     this.trailColor = o.trailColor || null; this.vapour = [null, null];
     this.role = o.role || 'fighter'; this.protect = o.protect || null; this.prefer = o.prefer || null;
+    this.exposed = 0; // seconds spent above the radar roof
     this.waypoints = o.waypoints || null; this.wp = 0; this.arrived = false; this.cruise = o.cruise || 0;
     this.essential = !!o.essential;
     this.kills = 0; this.lastHitBy = null; this.fxT = 0; this.jinkT = 0; this.turretCd = Math.random() * 2; this.turretBurst = 0;
@@ -363,10 +365,12 @@ export class GroundUnit {
       if (this.cd <= 0) {
         const t = g.nearestEnemy(this, SAM_MISSILE.range);
         // one missile at a time per target, and nothing that hides in the ground clutter
-        const clear = t && t.incoming < 1 && (t.pos.y - g.world.surfaceAt(t.pos.x, t.pos.z) > 230 || t.pos.distanceTo(this.aim) < 1300) && g.world.los(this.aim, t.pos);
+        // (under a radar roof they only see who stays above it, and then they do not hold back)
+        const seen = t && g.roof && t.exposed >= EXPOSED;
+        const clear = t && (g.roof ? seen && t.incoming < 3 : t.incoming < 1 && (t.pos.y - g.world.surfaceAt(t.pos.x, t.pos.z) > 230 || t.pos.distanceTo(this.aim) < 1300)) && g.world.los(this.aim, t.pos);
         if (clear) {
           g.spawnMissile(this, SAM_MISSILE, t); t.incoming++;
-          this.cd = (this.kind === 'ship' ? 25 : 22) - this.skill * 9 + Math.random() * 6;
+          this.cd = seen ? 5 + Math.random() * 2 : (this.kind === 'ship' ? 25 : 22) - this.skill * 9 + Math.random() * 6;
         } else this.cd = 1 + Math.random();
       }
     }
@@ -374,7 +378,7 @@ export class GroundUnit {
       this.bcd -= dt;
       if (this.bcd <= 0) {
         const t = g.nearestEnemy(this, 2600);
-        if (!t) { this.bcd = 0.8; return; }
+        if (!t || (g.roof && !g.alarm && t.exposed < EXPOSED)) { this.bcd = 0.8; return; }
         if (this.burst <= 0) this.burst = 9;
         this.burst--;
         this.bcd = this.burst <= 0 ? 2.6 - this.skill + Math.random() : 0.1;

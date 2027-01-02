@@ -564,6 +564,18 @@ export class World {
     }
     return true;
   }
+  // the radar roof as a red grid overhead, fading in as the jet comes close to it
+  showRoof(y, p) {
+    if (y === null || Math.abs(p.y - y) > 190) { if (this.roofMesh) this.roofMesh.visible = false; return; }
+    if (!this.roofMesh) {
+      const mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false, uniforms: { uP: { value: new THREE.Vector3() }, uA: { value: 0 } },
+        vertexShader: 'varying vec3 vW; void main(){ vec4 w=modelMatrix*vec4(position,1.0); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }',
+        fragmentShader: `varying vec3 vW; uniform vec3 uP; uniform float uA; void main(){ vec2 g=abs(fract(vW.xz/90.0)-0.5), w=fwidth(vW.xz/90.0); vec2 l=1.0-smoothstep(vec2(0.0),max(w*1.6,vec2(0.022)),0.5-g); float d=length(vW.xz-uP.xz);
+          float a=(max(l.x,l.y)*0.62+0.05)*(1.0-smoothstep(250.0,1500.0,d))*uA; if(a<0.004) discard; gl_FragColor=vec4(1.0,0.16,0.10,a); }` });
+      this.roofMesh = new THREE.Mesh(new THREE.PlaneGeometry(3200, 3200).rotateX(-Math.PI / 2), mat); this.roofMesh.frustumCulled = false; this.roofMesh.renderOrder = 3; this.group.add(this.roofMesh);
+    }
+    const m = this.roofMesh; m.visible = true; m.position.set(p.x, y, p.z); m.material.uniforms.uP.value.copy(p); m.material.uniforms.uA.value = 1 - Math.max(0, (Math.abs(p.y - y) - 40) / 150);
+  }
   outOfBounds(p, margin = 0) {
     return Math.abs(p.x) > this.zone[0] - margin || Math.abs(p.z) > this.zone[1] - margin;
   }

@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { World } from './world.js';
 import { FX } from './fx.js';
-import { Aircraft, GroundUnit, makeSlots, clamp, BULLET_SPEED } from './entities.js';
+import { Aircraft, GroundUnit, makeSlots, clamp, BULLET_SPEED, EXPOSED } from './entities.js';
 import { AIPilot } from './ai.js';
 import { JET_BY_ID, computeStats, WEAPONS, TRAILS, jetsOfTier } from './data.js';
 import { buildJet, buildBig, BIG_SHAPES } from './models.js';
@@ -93,7 +93,8 @@ export class Game {
     this.ended = false; this.finished = false; this.result = null; this.endTimer = 0;
     this.feed = []; this.radioMsg = null; this.shake = 0; this.hitMarker = 0; this.flash = 0;
     this.kills = 0; this.groundKills = 0; this.dmgTaken = 0; this.wave = 0;
-    this.roof = null; this.strikeTop = 0; this.todo = []; this.aiMinAlt = 230; this.playerThreat = 1;
+    // roof(x, z): highest altitude their radar cannot see; alarm: they know you are here; strikeTop: height attackers dive from
+    this.roof = null; this.alarm = false; this.strikeTop = 0; this.todo = []; this.aiMinAlt = 230; this.playerThreat = 1;
     this.aimCone = 0.13; // angular radius of the gun circle
     this.inCircle = false;
     this.boostMode = (this.settings.speed || 'boost') === 'boost'; // afterburner button and brake, or a manual throttle
@@ -511,6 +512,10 @@ export class Game {
     for (const a of this.aircraft) if (a.alive) (a.team === 1 ? t0 : t1).push(a);
     for (const a of this.grounds) if (a.alive) (a.team === 1 ? t0 : t1).push(a);
 
+    if (this.roof) for (const a of this.aircraft) if (a.alive && a.team === 0) { // the radar roof
+      const was = a.exposed; a.exposed = a.pos.y > this.roof(a.pos.x, a.pos.z) ? a.exposed + dt : Math.max(0, Math.min(a.exposed, EXPOSED + 1) - 2 * dt);
+      if (was < EXPOSED && a.exposed >= EXPOSED) this.grounds.filter((u) => u.alive && u.team === 1 && u.kind === 'sam' && u.aim.distanceTo(a.pos) < 6000 && this.world.los(u.aim, a.pos)).sort((u, w) => u.aim.distanceTo(a.pos) - w.aim.distanceTo(a.pos)).slice(0, 2).forEach((u, i) => { u.cd = 0.1 + i * 0.6; });
+    }
     for (const a of this.aircraft) { if (a.alive && a.ai) a.ai.update(dt, this); a.update(dt); }
     for (const u of this.grounds) u.update(dt);
     this.bullets.update(dt, this);
@@ -527,7 +532,7 @@ export class Game {
     this.fx.update(dt);
     this.updateMission(dt);
     this.updateCamera(dt, ctl);
-    this.world.update(this.camera.position, dt, this.player);
+    this.world.update(this.camera.position, dt, this.player); this.world.showRoof(this.roof ? this.roof(this.player.pos.x, this.player.pos.z) : null, this.player.pos);
     this.fx.drawBullets(this.bullets); this.fx.ribbons.draw(this.camera.position, dt);
 
     for (const f of this.feed) f.t -= dt;

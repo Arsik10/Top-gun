@@ -50,6 +50,7 @@ export const sfx = {
   lockBeep() { if (!ensure() || throttle('lb', 160)) return; tone(1250, 0.06, 0.07, 'square'); },
   lockTone() { if (!ensure() || throttle('lt', 110)) return; tone(1900, 0.1, 0.08, 'square'); },
   warning() { if (!ensure() || throttle('warn', 230)) return; tone(760, 0.1, 0.12, 'sawtooth'); tone(560, 0.1, 0.1, 'sawtooth'); },
+  dive() { if (!ensure() || throttle('dive', 620)) return; tone(420, 0.26, 0.15, 'sawtooth', 980); setTimeout(() => ctx && tone(420, 0.2, 0.12, 'sawtooth', 980), 290); },
   click() { if (!ensure()) return; tone(880, 0.05, 0.08, 'triangle'); },
   buy() { if (!ensure()) return; tone(660, 0.09, 0.1, 'triangle'); setTimeout(() => ctx && tone(990, 0.14, 0.1, 'triangle'), 90); },
   cheat() { if (!ensure()) return; [784, 1175, 1568].forEach((f, i) => setTimeout(() => ctx && tone(f, 0.14, 0.11, 'square'), i * 75)); },

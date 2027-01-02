@@ -1,6 +1,7 @@
 // In-flight HUD drawn on a 2D canvas overlay.
 import * as THREE from 'three';
 import { sfx } from './audio.js';
+import { EXPOSED } from './entities.js';
 
 const _p = new THREE.Vector3(), _l = new THREE.Vector3();
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
@@ -194,6 +195,9 @@ export class HUD {
       const mode = p.ab ? ['AFTERBURNER', '#ffb229'] : p.input.brake ? ['BRAKING'] : p.superCruising ? ['SUPERCRUISE', '#8fe8ff'] : [g.boostMode ? 'CRUISE' : `THROTTLE ${Math.round(p.throttle * 100)}%`];
       box(W / 2 - cxw, 'SPEED km/h', Math.round(p.speed * 3.6), `M ${p.mach.toFixed(2)}   ${this.gs.toFixed(1)} G`, mode[0], -1, mode[1]);
       box(W / 2 + cxw, 'ALTITUDE m', Math.round(p.pos.y), `${Math.round(agl)} m`, 'ABOVE GROUND', 1);
+      // radar roof
+      const roof = g.roof ? g.roof(p.pos.x, p.pos.z) : null, over = roof !== null && p.pos.y > roof;
+      if (roof !== null) { font(13, true); c.textAlign = 'center'; c.fillStyle = over ? RED : p.pos.y > roof - 130 ? YEL : HUDC; c.fillText(`MAX ${Math.round(roof / 10) * 10} m`, W / 2 + cxw + 54 * u, H * 0.44 + 44 * u); }
       // heading
       const hd = ((Math.atan2(p.fwd.x, -p.fwd.z) * 180) / Math.PI + 360) % 360;
       font(12, true); c.fillStyle = HUDC; c.textAlign = 'center';
@@ -202,16 +206,17 @@ export class HUD {
       // ---- warnings
       const warns = [];
       if (p.incoming > 0) { warns.push(['MISSILE — FLARES!', RED]); sfx.warning(); }
+      if (over) { warns.push(['DIVE! DIVE!', RED]); warns.push(p.exposed < EXPOSED ? [`MISSILE LAUNCH IN ${Math.ceil(EXPOSED - p.exposed)}`, YEL] : ['THEY SEE YOU — GET BELOW THE ROOF', YEL]); sfx.dive(); }
       if (agl < 2600 && g.pullUp()) warns.push(['PULL UP', RED]);
       if (g.warn) warns.push([g.warn, YEL]);
       if (p.gun.over) warns.push(['GUN OVERHEAT', YEL]);
-      font(17, true); c.textAlign = 'center';
-      warns.forEach(([t, col], i) => {
-        if (!blink && col === RED) return;
-        const y = H * 0.24 + i * 26 * u, w = c.measureText(t).width + 26 * u;
-        c.fillStyle = 'rgba(0,0,0,0.5)'; c.fillRect(W / 2 - w / 2, y - 12 * u, w, 24 * u);
+      c.textAlign = 'center'; let wy = H * 0.24;
+      for (const [t, col] of warns) {
+        const big = t === 'PULL UP' || t === 'DIVE! DIVE!', h = (big ? 36 : 24) * u; font(big ? 27 : 17, true);
+        const y = wy + h / 2 - 12 * u; wy += h + 2 * u; if (!blink && col === RED) continue;
+        const w = c.measureText(t).width + 26 * u; c.fillStyle = 'rgba(0,0,0,0.5)'; c.fillRect(W / 2 - w / 2, y - h / 2, w, h);
         c.fillStyle = col; c.fillText(t, W / 2, y);
-      });
+      }
 
       // ---- bottom centre: status
       const pw = Math.min(380 * u, W * (touch ? 0.3 : 0.4)), px = (touch ? W * 0.42 : W / 2) - pw / 2, py = H - 74 * u;
