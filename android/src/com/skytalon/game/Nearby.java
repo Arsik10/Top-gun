@@ -36,7 +36,7 @@ public final class Nearby implements Hub.Net {
 
     @JavascriptInterface public int host(String name) { listen(true); return hub.start(name); }
     @JavascriptInterface public void find() { listen(true); hub.find(); }
-    @JavascriptInterface public void stopFinding() { hub.stopFinding(); }
+    @JavascriptInterface public void stopFinding() { hub.stopFinding(); if (!hub.hosting()) listen(false); } // listening costs battery
     @JavascriptInterface public String parties() { return hub.parties(); }
     @JavascriptInterface public String addresses() { return hub.addresses(); }
     @JavascriptInterface public int bridge(String address, int port) { return hub.bridge(address, port); }

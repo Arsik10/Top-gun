@@ -167,9 +167,10 @@ public final class Hub {
         synchronized (found) { for (String[] f : found.values()) if (now - Long.parseLong(f[3]) < 4500) s.append(s.length() > 1 ? "," : "").append("{\"name\":\"").append(f[0]).append("\",\"address\":\"").append(f[1]).append("\",\"port\":").append(f[2]).append('}'); }
         return s.append(']').toString();
     }
-    /** Addresses under which this device can be reached, for a friend on a PC. */
+    public boolean hosting() { return server != null; }
+    /** Addresses under which this device can be reached, for a friend on a PC. Mobile data has no broadcast address, Wi-Fi and hotspot do. */
     public String addresses() {
-        StringBuilder s = new StringBuilder("["); try { for (InterfaceAddress a : locals()) if (a.getAddress().isSiteLocalAddress()) s.append(s.length() > 1 ? "," : "").append('"').append(a.getAddress().getHostAddress()).append('"'); } catch (IOException ignored) { }
+        StringBuilder s = new StringBuilder("["); try { for (InterfaceAddress a : locals()) if (a.getBroadcast() != null) s.append(s.length() > 1 ? "," : "").append('"').append(a.getAddress().getHostAddress()).append('"'); } catch (IOException ignored) { }
         return s.append(']').toString();
     }
 

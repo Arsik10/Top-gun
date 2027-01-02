@@ -264,10 +264,10 @@ export class HUD {
 
     // ---- co-op: shot down, waiting to come back
     if (!p.alive && g.mate && !g.ended) {
-      const back = g.mate.alive, t = Math.ceil(p.downT); c.fillStyle = 'rgba(0,0,0,0.42)'; c.fillRect(0, H * 0.7, W, 70 * u); c.textAlign = 'center';
-      font(22, true); c.fillStyle = back ? '#f2f6f8' : RED; c.fillText(back ? (t > 0 ? `SHOT DOWN — BACK IN ${t}` : 'COMING BACK …') : 'SHOT DOWN', W / 2, H * 0.7 + 25 * u); font(13); c.fillStyle = '#cfd8de'; c.fillText(back ? `${g.mate.name} keeps the mission alive` : 'Nobody is left in the air', W / 2, H * 0.7 + 51 * u);
+      const back = g.mate.alive, t = Math.ceil(p.downT); c.fillStyle = 'rgba(0,0,0,0.42)'; c.fillRect(0, H * 0.22, W, 70 * u); c.textAlign = 'center';
+      font(22, true); c.fillStyle = back ? '#f2f6f8' : RED; c.fillText(back ? (t > 0 ? `SHOT DOWN — BACK IN ${t}` : 'COMING BACK …') : 'SHOT DOWN', W / 2, H * 0.22 + 25 * u); font(13); c.fillStyle = '#cfd8de'; c.fillText(back ? `${g.mate.name} keeps the mission alive` : 'Nobody is left in the air', W / 2, H * 0.22 + 51 * u);
     }
-    if (g.net && (g.net.waiting || g.net.session.shaky)) { c.fillStyle = 'rgba(0,0,0,0.5)'; c.fillRect(0, H * 0.4, W, H * 0.16); c.textAlign = 'center'; font(20, true); c.fillStyle = '#f2f6f8'; c.fillText(`${g.net.waiting ? '' : 'CONNECTION LOST — '}WAITING FOR ${(g.net.mate ? g.net.mate.name : 'YOUR FRIEND').toUpperCase()} …`, W / 2, H * 0.48); }
+    if (g.net && (g.net.waiting || g.net.session.shaky)) { c.fillStyle = 'rgba(0,0,0,0.5)'; c.fillRect(0, H * 0.22, W, 58 * u); c.textAlign = 'center'; font(20, true); c.fillStyle = '#f2f6f8'; c.fillText(`${g.net.waiting ? '' : 'CONNECTION LOST — '}WAITING FOR ${(g.net.mate ? g.net.mate.name : 'YOUR FRIEND').toUpperCase()} …`, W / 2, H * 0.22 + 29 * u); }
 
     // ---- objective + feed (top left)
     const ox = 14 * u, oy = 14 * u, ow = Math.min(W * 0.4, 430 * u);

@@ -178,7 +178,7 @@ export class UI {
       const s = P.net.internet;
       h = `<h2>Waiting for your friend</h2>${this.askBox()}${err}
         <div class="code">${P.code.slice(0, 3)}<i></i>${P.code.slice(3)}</div><p>${s === 'open' ? 'Anywhere: your friend types this code under PLAY TOGETHER.' : 'Connecting to the internet for the party code …'}</p>
-        ${P.canNearby ? `<p>Same Wi-Fi or hotspot: your friend's phone shows this party by itself.${P.addresses.length ? ` On a PC they type <b>${P.addresses[0]}</b>.` : ''}</p>` : ''}<div class="btns"><button class="btn" data-act="pleave">CANCEL</button></div>`;
+        ${P.canNearby ? `<p>Same Wi-Fi or hotspot: your friend's phone shows this party by itself.${P.addresses.length ? ` On a PC they type <b>${P.addresses.slice(0, 2).map((x) => String(x).replace(/[^0-9.:]/g, '')).join('</b> or <b>')}</b>.` : ''}</p>` : ''}<div class="btns"><button class="btn" data-act="pleave">CANCEL</button></div>`;
     } else if (P.state === 'joining') h = `<h2>${P.back ? `Connection lost. Returning to ${P.way.what} …` : `Joining ${P.way.what} …`}</h2><p>${P.hint}</p><div class="btns"><button class="btn" data-act="pleave">CANCEL</button></div>`;
     else h = `<h2>Play together</h2><p>Fly the campaign and the special operations with a friend: nearby without internet, or from anywhere with a party code.</p>${err}
         <div class="prow"><span class="lbl">YOUR CALL SIGN</span><input id="callsign" type="text" maxlength="12" value="${cleanName(P.callsign)}" autocomplete="off" spellcheck="false"></div>

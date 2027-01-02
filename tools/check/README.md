@@ -14,5 +14,16 @@ and `npm run build` first. `npm test` covers the rules that need no browser.
 | `finish.js 0` / `1` / `special` | can every mission be completed |
 | `crater.js agm` / `bomb`, `roof.js`, `gorge.js`, `strikers.js` | the volcano mission from both sides |
 | `map.js - <quality>`, `warn.js`, `review.js` | terrain seam and collisions, PULL UP, odds and ends |
-| `frames.js` | frame cost next to an older build: `OLD=/path/to/old/www` |
+| `frames.js <quality>` | frame cost next to an older build: `OLD=/path/to/old/www` |
 | `shot.js`, `wide.js` | pictures |
+
+Two players (two browsers joined through a small test server, or through the phone's own hub run on this computer; the latter needs a JDK):
+
+| Script | What it answers |
+|---|---|
+| `coop.js`, `duocost.js` | do both devices show the same battle, and what does it cost |
+| `duofinish.js c1,c2,needle:0` / `duohuman.js c2` | can two finish a mission; how two average players fare |
+| `respawn.js [loss]`, `badline.js` | coming back after being shot down; a line that loses a fifth of everything |
+| `lobby.js code` / `nearby` / `pc` | hosting, joining, flying, pausing and leaving with real taps |
+| `drops.js short` / `long` / `respawn` / `away` / `slow` / `late` | lost Wi-Fi, sleeping phones, slow people, joining in mid-mission |
+| `direct.js`, `hub/run.js`, `starts.js`, `fuzz.js` | direct connection, the phone's hub, start positions, hostile messages |
