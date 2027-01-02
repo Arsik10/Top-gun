@@ -21,6 +21,12 @@ function fbm(x, z, seed, oct = 5) {
 }
 const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const lerp = (a, b, t) => a + (b - a) * t;
+// height on a grid at cell coordinates fx, fz: the same two triangles per cell that are drawn
+function grid(H, nx, nz, fx, fz) {
+  const i = Math.min(nx - 1, Math.floor(fx)), j = Math.min(nz - 1, Math.floor(fz)), u = fx - i, v = fz - j, k = j * (nx + 1) + i, b = H[k + 1], c = H[k + nx + 1];
+  if (u + v < 1) return H[k] + (b - H[k]) * u + (c - H[k]) * v;
+  const d = H[k + nx + 2]; return d + (c - d) * (1 - u) + (b - d) * (1 - v);
+}
 
 export function canyonCenter(z) {
   return 1500 * Math.sin(z / 2700) + 600 * Math.sin(z / 950 + 1.3);
@@ -79,6 +85,7 @@ export const MAPS = {
       const floor = 60 + sstep(0, 150, d) * 40;
       return lerp(floor, plateau, wall);
     },
+    outer(x, z, seed) { return 950 + (fbm(x / 3000, z / 3000, seed, 4) - 0.5) * 320 + sstep(0.55, 0.62, fbm(x / 5200, z / 5200, seed + 31, 3)) * 240; }, // beyond the detailed map: plateau and mesas, no gorge
     color(h, slope, c) {
       if (h < 75) c.setHex(0x3d7f8f);
       else if (h < 110) c.setHex(0x8a9a5a);
@@ -207,7 +214,6 @@ export class World {
     this.todId = TIMES[tod] ? tod : 'day'; this.tod = TIMES[this.todId];
     this.group = new THREE.Group();
     scene.add(this.group);
-    this.radius = Math.min(this.map.sizeX, this.map.sizeZ) / 2 - 1500;
     setAtmosphere(renderer, this.tod, this.map.baseColor);
     cloudU.uNoise.value = bakeTexture(renderer, 'noise');
     cloudU.uCover.value = 0.655 - 0.27 * this.tod.cover;
@@ -220,19 +226,24 @@ export class World {
 
   buildTerrain(quality) {
     const m = this.map;
-    const div = quality >= 1 ? 1 : 2;
+    const div = quality >= 1 ? 1 : 2, F = div === 1 ? 4 : 2;
     const nx = (this.nx = Math.round(m.nx / div)), nz = (this.nz = Math.round(m.nz / div));
     const sx = m.sizeX, sz = m.sizeZ;
     this.cx = sx / nx; this.cz = sz / nz;
+    // The world is about twice as wide as the detailed map: a coarse grid covers all of it, its cells F detailed cells wide, so the two share their border.
+    const Nx = nx / F, Nz = nz / F, O = (this.outer = { cx: this.cx * F, cz: this.cz * F, px: Nx >> 1, pz: Nz >> 1 }); O.nx = Nx + 2 * O.px; O.nz = Nz + 2 * O.pz; O.x0 = -sx / 2 - O.px * O.cx; O.z0 = -sz / 2 - O.pz * O.cz;
+    const land = m.outer || m.height; O.H = new Float32Array((O.nx + 1) * (O.nz + 1));
+    for (let j = 0, k = 0; j <= O.nz; j++) for (let i = 0; i <= O.nx; i++, k++) O.H[k] = lerp(m.base, land(O.x0 + i * O.cx, O.z0 + j * O.cz, this.seed), sstep(0, 6, Math.min(i, O.nx - i, j, O.nz - j)));
+    this.zone = [-O.x0 - 1500, -O.z0 - 1500]; // half size of the combat zone
+    const band = m.outer ? 0.07 * nx : 2 * F; // the detailed land fades into the coarse grid along its border, so there is no gap
     const W = nx + 1, count = W * (nz + 1);
     const H = (this.heights = new Float32Array(count));
     const pos = new Float32Array(count * 3), col = new Float32Array(count * 3), occ = new Float32Array(count * 2);
     for (let j = 0; j <= nz; j++) {
       for (let i = 0; i <= nx; i++) {
         const x = -sx / 2 + i * this.cx, z = -sz / 2 + j * this.cz;
-        let h = m.height(x, z, this.seed);
-        const ex = Math.min(i, nx - i) / nx, ez = Math.min(j, nz - j) / nz;
-        h = lerp(m.base, h, sstep(0, 0.07, Math.min(ex, ez)));
+        let h = m.height(x, z, this.seed); const e = Math.min(i, nx - i, j, nz - j);
+        if (e < band) h = lerp(grid(O.H, O.nx, O.nz, (x - O.x0) / O.cx, (z - O.z0) / O.cz), h, sstep(0, band, e));
         const k = j * W + i;
         H[k] = h; pos[k * 3] = x; pos[k * 3 + 1] = h; pos[k * 3 + 2] = z;
       }
@@ -240,17 +251,20 @@ export class World {
     // baked light: sun shadows cast by the mountains (with a soft edge) and valley ambient occlusion
     const S = this.sunDir, sh = Math.hypot(S.x, S.z) || 1e-3, dx = S.x / sh, dz = S.z / sh, tan = S.y / sh;
     const dirs = []; for (let a = 0; a < 8; a++) dirs.push([Math.cos(a * Math.PI / 4), Math.sin(a * Math.PI / 4)]);
-    const c = new THREE.Color();
+    const c = new THREE.Color(), light = [1, 1];
+    const shade = (x, z, h) => {
+      let sun = 1, ao = 1;
+      if (gfx.shadow) for (let d = this.cx * 1.2; d < 9000 && sun > 0; d *= 1.2) {
+        const y = h + 3 + tan * d; if (y > 3000) break;
+        sun = Math.min(sun, 0.5 + (y - this.heightAt(x + dx * d, z + dz * d)) / (d * 0.07 + 12));
+      }
+      if (gfx.ao) { let o = 0; for (const [ax, az] of dirs) { let t = 0; for (const d of [140, 330, 720, 1500]) { const r = (this.heightAt(x + ax * d, z + az * d) - h) / d; if (r > t) t = r; } o += t / Math.sqrt(1 + t * t); } ao = Math.pow(1 - o / 8, 1.5); }
+      light[0] = Math.max(0, Math.min(1, sun)); light[1] = ao; return light;
+    };
     for (let j = 0; j <= nz; j++) {
       for (let i = 0; i <= nx; i++) {
         const k = j * W + i, x = pos[k * 3], z = pos[k * 3 + 2], h = H[k];
-        let sun = 1, ao = 1;
-        if (gfx.shadow) for (let d = this.cx * 1.2; d < 9000 && sun > 0; d *= 1.2) {
-          const y = h + 3 + tan * d; if (y > 3000) break;
-          sun = Math.min(sun, 0.5 + (y - this.heightAt(x + dx * d, z + dz * d)) / (d * 0.07 + 12));
-        }
-        if (gfx.ao) { let o = 0; for (const [ax, az] of dirs) { let t = 0; for (const d of [140, 330, 720, 1500]) { const r = (this.heightAt(x + ax * d, z + az * d) - h) / d; if (r > t) t = r; } o += t / Math.sqrt(1 + t * t); } ao = Math.pow(1 - o / 8, 1.5); }
-        occ[k * 2] = Math.max(0, Math.min(1, sun)); occ[k * 2 + 1] = ao;
+        occ.set(shade(x, z, h), k * 2);
         const hl = H[j * W + Math.max(0, i - 1)], hr = H[j * W + Math.min(nx, i + 1)];
         const hu = H[Math.max(0, j - 1) * W + i], hd = H[Math.min(nz, j + 1) * W + i];
         m.color(h, Math.hypot((hr - hl) / (2 * this.cx), (hd - hu) / (2 * this.cz)), c);
@@ -258,30 +272,47 @@ export class World {
         col[k * 3] = c.r * v; col[k * 3 + 1] = c.g * v; col[k * 3 + 2] = c.b * v;
       }
     }
-    const idx = new Uint32Array(nx * nz * 6);
-    let p = 0;
-    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
-      const a = j * W + i, b = a + 1, d = a + W, e2 = d + 1;
-      idx[p++] = a; idx[p++] = d; idx[p++] = b; idx[p++] = b; idx[p++] = d; idx[p++] = e2;
-    }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
     geo.setAttribute('aOcc', new THREE.BufferAttribute(occ, 2));
-    geo.setIndex(new THREE.BufferAttribute(idx, 1));
-    geo.computeVertexNormals();
+    const idx = new Uint32Array(nx * nz * 6); let p = 0;
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { const a = j * W + i; idx.set([a, a + W, a + 1, a + 1, a + W, a + W + 1], p); p += 6; }
+    geo.setIndex(new THREE.BufferAttribute(idx, 1)); geo.computeVertexNormals(); geo.setIndex(null);
+    // slopes of the coarse grid, used on both sides of the seam so that the light does not change there
+    const C = (x, z) => grid(O.H, O.nx, O.nz, Math.min(O.nx - 1e-3, Math.max(0, (x - O.x0) / O.cx)), Math.min(O.nz - 1e-3, Math.max(0, (z - O.z0) / O.cz)));
+    const normal = (a, k, x, z) => { const gx = (C(x - O.cx, z) - C(x + O.cx, z)) / (2 * O.cx), gz = (C(x, z - O.cz) - C(x, z + O.cz)) / (2 * O.cz), l = 1 / Math.hypot(gx, 1, gz); a[k * 3] = gx * l; a[k * 3 + 1] = l; a[k * 3 + 2] = gz * l; };
+    const nA = geo.attributes.normal.array; for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i += j % nz ? nx : 1) { const k = j * W + i; normal(nA, k, pos[k * 3], pos[k * 3 + 2]); }
+    const OW = O.nx + 1, oc = OW * (O.nz + 1), oP = new Float32Array(oc * 3), oN = new Float32Array(oc * 3), oC = new Float32Array(oc * 3), oO = new Float32Array(oc * 2);
+    const hole = (i, j) => i >= O.px && i < O.px + Nx && j >= O.pz && j < O.pz + Nz;
+    for (let j = 0, k = 0; j <= O.nz; j++) for (let i = 0; i <= O.nx; i++, k++) {
+      const x = O.x0 + i * O.cx, z = O.z0 + j * O.cz, h = O.H[k]; oP.set([x, h, z], k * 3);
+      if (i > O.px && i < O.px + Nx && j > O.pz && j < O.pz + Nz) continue; // under the detailed map
+      normal(oN, k, x, z); oO.set(shade(x, z, h), k * 2); m.color(h, Math.hypot(oN[k * 3], oN[k * 3 + 2]) / oN[k * 3 + 1], c); oC.set([c.r, c.g, c.b], k * 3);
+    }
+    const ring = new THREE.BufferGeometry(); for (const [n, a, s] of [['position', oP, 3], ['normal', oN, 3], ['color', oC, 3], ['aOcc', oO, 2]]) ring.setAttribute(n, new THREE.BufferAttribute(a, s));
     this.terrainMat = this.groundMaterial();
-    this.terrain = new THREE.Mesh(geo, this.terrainMat);
-    this.terrain.frustumCulled = false; this.terrain.receiveShadow = !!gfx.shadow;
-    this.group.add(this.terrain);
+    // drawn in tiles that share their vertices, so that only the land in view costs anything
+    this.land = [];
+    const tiles = (g, P, w, n, m2, T, skip) => {
+      for (let tj = 0; tj < m2; tj += T) for (let ti = 0; ti < n; ti += T) {
+        const ix = []; let lo = 1e9, hi = -1e9; const i1 = Math.min(n, ti + T), j1 = Math.min(m2, tj + T);
+        for (let j = tj; j < j1; j++) for (let i = ti; i < i1; i++) { if (skip && skip(i, j)) continue; const k = j * w + i; ix.push(k, k + w, k + 1, k + 1, k + w, k + w + 1); for (const q of [k, k + 1, k + w, k + w + 1]) { const y = P[q * 3 + 1]; if (y < lo) lo = y; if (y > hi) hi = y; } }
+        if (!ix.length) continue;
+        const t = new THREE.BufferGeometry(); for (const n2 of ['position', 'normal', 'color', 'aOcc']) t.setAttribute(n2, g.attributes[n2]); t.setIndex(new THREE.BufferAttribute(new Uint32Array(ix), 1));
+        const A = (tj * w + ti) * 3, B = (j1 * w + i1) * 3, c0 = new THREE.Vector3((P[A] + P[B]) / 2, (lo + hi) / 2, (P[A + 2] + P[B + 2]) / 2); t.boundingSphere = new THREE.Sphere(c0, Math.hypot(P[B] - P[A], hi - lo, P[B + 2] - P[A + 2]) / 2 + 1);
+        const mesh = new THREE.Mesh(t, this.terrainMat); mesh.receiveShadow = !!gfx.shadow && !skip; mesh.matrixAutoUpdate = false; this.land.push(mesh); this.group.add(mesh);
+      }
+    };
+    tiles(geo, pos, W, nx, nz, 10 * F, null); tiles(ring, oP, OW, O.nx, O.nz, 18, hole);
 
     // land beyond the map edge (a frame, so it can never cover valleys inside the map)
     if (!m.water) {
-      const far = patchAtmos(new THREE.MeshLambertMaterial({ color: m.baseColor })), E = 80000, ov = 400, y = m.base - 3;
+      const far = patchAtmos(new THREE.MeshLambertMaterial({ color: m.baseColor })), E = 220000, ov = 400, y = m.base - 3, ex = -O.x0, ez = -O.z0;
       const strip = (x0, x1, z0, z1) => { const g = new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2); g.translate((x0 + x1) / 2, y, (z0 + z1) / 2); this.group.add(new THREE.Mesh(g, far)); };
-      strip(-E, -sx / 2 + ov, -E, E); strip(sx / 2 - ov, E, -E, E); strip(-sx / 2, sx / 2, -E, -sz / 2 + ov); strip(-sx / 2, sx / 2, sz / 2 - ov, E);
+      strip(-E, -ex + ov, -E, E); strip(ex - ov, E, -E, E); strip(-ex, ex, -E, -ez + ov); strip(-ex, ex, ez - ov, E);
     }
-    if (m.water) this.buildWater(0, 80000, 80000);
+    if (m.water) this.buildWater(0, 220000, 220000);
     else if (this.mapId === 'canyon') this.buildWater(77, sx / 2 - 400, sz / 2 - 400); // the river on the gorge floor
   }
 
@@ -307,16 +338,16 @@ export class World {
   }
 
   buildWater(y, ex, ez) {
-    const m = this.map, geo = new THREE.PlaneGeometry(ex * 2, ez * 2).rotateX(-Math.PI / 2), W = this.nx + 1, D = this.nz + 1;
+    const O = this.outer, geo = new THREE.PlaneGeometry(ex * 2, ez * 2, 12, 12).rotateX(-Math.PI / 2), W = 512, LX = -2 * O.x0, LZ = -2 * O.z0;
     const full = gfx.noise;
     const mat = full ? new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.12, metalness: 0 }) : new THREE.MeshPhongMaterial({ color: 0x1b5f86, shininess: 80, specular: 0x8fb6c9 });
     if (full) {
-      const half = new Uint16Array(W * D); for (let i = 0; i < half.length; i++) half[i] = THREE.DataUtils.toHalfFloat(this.heights[i] - y);
-      this.hm = new THREE.DataTexture(half, W, D, THREE.RedFormat, THREE.HalfFloatType); this.hm.magFilter = this.hm.minFilter = THREE.LinearFilter; this.hm.needsUpdate = true;
+      const half = new Uint16Array(W * W); for (let j = 0, k = 0; j < W; j++) for (let i = 0; i < W; i++, k++) half[k] = THREE.DataUtils.toHalfFloat(this.heightAt(O.x0 + (i + 0.5) / W * LX, O.z0 + (j + 0.5) / W * LZ) - y); // depth of the whole world
+      this.hm = new THREE.DataTexture(half, W, W, THREE.RedFormat, THREE.HalfFloatType); this.hm.magFilter = this.hm.minFilter = THREE.LinearFilter; this.hm.needsUpdate = true;
       const river = y > 1;
       this.waterU = {
         uWave: { value: bakeTexture(this.renderer, 'water') }, uHm: { value: this.hm }, uRefl: { value: null }, uReflM: { value: new THREE.Matrix4() }, uReflOn: { value: 0 },
-        uHmS: { value: new THREE.Vector4(m.sizeX / 2 + this.cx / 2, m.sizeZ / 2 + this.cz / 2, 1 / (this.cx * W), 1 / (this.cz * D)) },
+        uHmS: { value: new THREE.Vector4(-O.x0, -O.z0, 1 / LX, 1 / LZ) },
         uRip: { value: null }, uRipC: { value: new THREE.Vector3(0, 0, 560) }, uRipOn: { value: 0 },
         uDeep: { value: new THREE.Color(river ? 0x1d4a4a : 0x06263f) }, uShallow: { value: new THREE.Color(river ? 0x4f8a78 : 0x1fa6a0) },
       };
@@ -358,9 +389,9 @@ export class World {
     cp.multiplyScalar(2 / cp.dot(q)); e[2] = cp.x; e[6] = cp.y; e[10] = cp.z + 1; e[14] = cp.w;
     v.projectionMatrixInverse.copy(v.projectionMatrix).invert();
     const tv = this.trees && this.trees.visible, sa = renderer.shadowMap.autoUpdate;
-    this.sea.visible = false; if (this.trees) this.trees.visible = false; renderer.shadowMap.autoUpdate = false;
+    this.sea.visible = false; if (this.trees) this.trees.visible = false; renderer.shadowMap.autoUpdate = false; for (const t of this.land) t.frustumCulled = false; // the slanted near plane confuses culling
     const prev = renderer.getRenderTarget(); renderer.setRenderTarget(this.rRT); renderer.clear(); renderer.render(scene, v); renderer.setRenderTarget(prev);
-    this.sea.visible = true; if (this.trees) this.trees.visible = tv; renderer.shadowMap.autoUpdate = sa;
+    this.sea.visible = true; if (this.trees) this.trees.visible = tv; renderer.shadowMap.autoUpdate = sa; for (const t of this.land) t.frustumCulled = true;
   }
 
   // GPU wave equation in a window that follows the player; jets, bullets and bombs push on it
@@ -396,13 +427,14 @@ export class World {
       vertexShader: 'varying vec3 vD; void main(){ vec4 w=modelMatrix*vec4(position,1.0); vD=w.xyz-cameraPosition; gl_Position=projectionMatrix*viewMatrix*w; }',
       fragmentShader: `varying vec3 vD; uniform float uDisc;\n${ATMOS}
         void main(){ vec3 d=normalize(vD); vec3 c=skyLut(vec3(d.x,max(d.y,0.012),d.z)); float m=max(dot(d,uSunDir),0.0), g=1.0-uHaze.z;
+          c*=1.0-0.45*smoothstep(3500.0,15000.0,cameraPosition.y)*smoothstep(0.03,0.55,d.y); // the sky deepens with height
           c+=uSunCol*g*uDisc*(smoothstep(0.99985,0.99994,m)*38.0+0.5*pow(m,1400.0)+0.10*pow(m,90.0));
           gl_FragColor=vec4(c,1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
     });
-    this.sky = new THREE.Mesh(new THREE.SphereGeometry(38000, 32, 16), this.skyMat);
+    this.sky = new THREE.Mesh(new THREE.SphereGeometry(240000, 32, 16), this.skyMat);
     this.sky.renderOrder = -10; this.sky.frustumCulled = false;
     this.group.add(this.sky);
 
@@ -430,8 +462,9 @@ export class World {
     const mat = new THREE.ShaderMaterial({
       uniforms: { ...atmosU, tC: { value: bakeTexture(this.renderer, 'cloud') } }, transparent: true, depthWrite: false, fog: false,
       vertexShader: `attribute vec4 ctr; attribute float kind; varying vec2 vU, vL; varying vec3 vP; varying float vF;
-        void main(){ vec3 to=cameraPosition-ctr.xyz; float d=length(to); vec3 r=normalize(vec3(to.z,0.0,-to.x)), u=normalize(cross(to/d,r)); u=normalize(mix(vec3(0.0,1.0,0.0),u,0.5));
-          vP=ctr.xyz+(r*position.x+u*position.y*0.6)*ctr.w; vL=uv; vU=(uv*0.98+0.01+vec2(mod(kind,2.0),floor(kind/2.0)))*0.5; vF=smoothstep(500.0,2200.0,d); gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.0); }`,
+        void main(){ vec3 C=ctr.xyz; C.xz=mod(C.xz-cameraPosition.xz+23000.0,46000.0)-23000.0+cameraPosition.xz; // the cloud field repeats, so it never ends
+          vec3 to=cameraPosition-C; float d=length(to); vec3 r=normalize(vec3(to.z,0.0,-to.x)), u=normalize(cross(to/d,r)); u=normalize(mix(vec3(0.0,1.0,0.0),u,0.5));
+          vP=C+(r*position.x+u*position.y*0.6)*ctr.w; vL=uv; vU=(uv*0.98+0.01+vec2(mod(kind,2.0),floor(kind/2.0)))*0.5; vF=smoothstep(500.0,2200.0,d)*(1.0-smoothstep(18500.0,22500.0,length(C.xz-cameraPosition.xz))); gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.0); }`,
       fragmentShader: `uniform sampler2D tC; varying vec2 vU, vL; varying vec3 vP; varying float vF;\n${ATMOS}
         void main(){ vec4 t=texture2D(tC,vU); float a=t.r*vF; if(a<0.01) discard; vec3 V=normalize(vP-cameraPosition); float back=pow(max(dot(V,uSunDir),0.0),6.0);
           vec3 sh=skyLut(vec3(V.x,0.55,V.z))*0.62+skyLut(vec3(V.x,0.05,V.z))*0.30, li=uSunCol*mix(1.22,0.62,uHaze.z);
@@ -485,14 +518,10 @@ export class World {
   }
 
   heightAt(x, z) {
-    const m = this.map;
-    const fx = (x + m.sizeX / 2) / this.cx, fz = (z + m.sizeZ / 2) / this.cz;
-    if (fx < 0 || fz < 0 || fx >= this.nx || fz >= this.nz) return m.water ? -40 : m.base;
-    const i = Math.floor(fx), j = Math.floor(fz);
-    const tx = fx - i, tz = fz - j;
-    const H = this.heights, w = this.nx + 1;
-    const a = H[j * w + i], b = H[j * w + i + 1], c = H[(j + 1) * w + i], d = H[(j + 1) * w + i + 1];
-    return a + (b - a) * tx + (c - a) * tz + (a - b - c + d) * tx * tz;
+    const m = this.map, fx = (x + m.sizeX / 2) / this.cx, fz = (z + m.sizeZ / 2) / this.cz;
+    if (fx >= 0 && fz >= 0 && fx < this.nx && fz < this.nz) return grid(this.heights, this.nx, this.nz, fx, fz);
+    const O = this.outer, gx = (x - O.x0) / O.cx, gz = (z - O.z0) / O.cz;
+    return gx >= 0 && gz >= 0 && gx < O.nx && gz < O.nz ? grid(O.H, O.nx, O.nz, gx, gz) : m.base;
   }
   // solid surface height (water counts as surface)
   surfaceAt(x, z) {
@@ -528,7 +557,7 @@ export class World {
     return true;
   }
   outOfBounds(p, margin = 0) {
-    return Math.abs(p.x) > this.map.sizeX / 2 - 1500 - margin || Math.abs(p.z) > this.map.sizeZ / 2 - 1500 - margin;
+    return Math.abs(p.x) > this.zone[0] - margin || Math.abs(p.z) > this.zone[1] - margin;
   }
   // HDRI lighting: the computed sky is turned into an environment map for aircraft and water
   makeEnvironment(renderer) {
@@ -539,7 +568,7 @@ export class World {
     const gnd = new THREE.Mesh(new THREE.SphereGeometry(37000, 24, 8, 0, Math.PI * 2, Math.PI / 2 + 0.03, Math.PI / 2), new THREE.MeshBasicMaterial({ color: gc, side: THREE.BackSide, fog: false }));
     sc.add(gnd);
     const pm = new THREE.PMREMGenerator(renderer);
-    this.envRT = pm.fromScene(sc, 0, 10, 60000);
+    this.envRT = pm.fromScene(sc, 0, 10, 300000);
     pm.dispose(); gnd.geometry.dispose();
     this.skyMat.uniforms.uDisc.value = 1;
     this.scene.environment = this.envRT.texture;

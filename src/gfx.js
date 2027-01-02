@@ -137,6 +137,7 @@ vec4 aerial(vec3 P, vec3 cam){ // rgb = light scattered in, a = how much of the 
   vec3 v=P-cam; float d=length(v); vec3 n=v/max(d,1e-3);
   float a=clamp(cam.y*uHaze.y,-1.0,8.0), k=v.y*uHaze.y; k=abs(k)<1e-3?1e-3:k;
   float od=uHaze.x*d*exp(-a)*(1.0-exp(-clamp(k,-8.0,20.0)))/k;
+  float q=d*1.05e-5; od+=q*q*q; // the last kilometres before the horizon always melt into the sky
   float T=exp(-od); return vec4(skyLut(normalize(vec3(n.x,max(n.y,0.012),n.z)))*(1.0-T), T);
 }
 #endif`;

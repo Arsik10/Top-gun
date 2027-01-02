@@ -82,7 +82,7 @@ export class Game {
     this.mission = mission; this.save = save; this.onEnd = onEnd;
     this.settings = save.s.settings; this.cheats = save.s.cheats;
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 2, 60000);
+    this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 2, 300000);
     this.world = new World(this.scene, mission.map, mission.tod, mission.seed || 7, this.settings.quality, renderer);
     if (renderer) this.world.makeEnvironment(renderer);
     this.fx = new FX(this.scene, this.settings.quality);
