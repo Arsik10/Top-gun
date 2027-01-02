@@ -1,0 +1,33 @@
+PULLING Gs ON A MAC
+===================
+
+THE SURE WAY, NO PERMISSIONS NEEDED
+  1. Open the folder "Play in the browser".
+  2. Double-click index.html. The game runs in Safari or Chrome.
+  Keep the folder in the same place, then your progress stays too.
+
+THE APP  (own window, own icon, for Apple chips and Intel, macOS 11 or newer)
+  The app is not from the App Store and not checked by Apple, so macOS stops it the first time:
+  1. Drag "Pulling Gs" into your Applications folder and double-click it.
+     macOS says it cannot check the app. Click Done (not "Move to Trash").
+  2. Open System Settings > Privacy & Security and scroll down to Security.
+  3. Next to "Pulling Gs" click Open Anyway and confirm with your password.
+     The button is there for about an hour after step 1.
+  4. Start the app again and click Open. From then on it starts normally.
+  On macOS 14 or older it is enough to right-click the app and choose Open.
+  If the Mac belongs to a school, this may need the school's password. Then use the browser way.
+
+CONTROLS
+  Fly                 W A S D or arrow keys          Gun          Space
+  Afterburner         Shift                          Missile      F
+  Brake               B                              Flares       G
+  Next target         Tab or T                       Weapon       R
+  Cockpit / outside   C                              Look around  hold V and move the mouse
+  Pause               Esc or P                       A gamepad works too.
+  Full screen in the app: the green button, or Control + Command + F.
+
+FLYING WITH A FRIEND
+  Main menu: PLAY TOGETHER. Both need the same version of the game; Mac, PC and Android mix freely.
+  Different places:      one hosts and tells the party code, the other types it. Both need internet.
+  Same Wi-Fi as a phone: the phone hosts, you type the address shown on it. If the Mac asks whether
+                         the game may find devices on your network, allow it.

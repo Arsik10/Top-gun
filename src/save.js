@@ -28,10 +28,11 @@ export function newJetState() {
 export const save = {
   s: fresh(),
   load() {
+    let kept = null; try { kept = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { /* damaged or unavailable */ }
+    const file = globalThis.__appSave; if (file && typeof file === 'object' && (!kept || (file.n || 0) > (kept.n || 0))) kept = file; // the Mac app keeps a copy in a file of its own
     try {
-      const raw = localStorage.getItem(KEY);
-      if (raw) {
-        const d = JSON.parse(raw);
+      if (kept) {
+        const d = kept;
         const f = fresh();
         this.s = Object.assign(f, d);
         this.s.settings = Object.assign(fresh().settings, d.settings || {});
@@ -43,7 +44,9 @@ export const save = {
     if (!this.s.jets.sparrow) this.s.jets.sparrow = newJetState();
   },
   store() {
-    try { localStorage.setItem(KEY, JSON.stringify(this.s)); } catch (e) { /* storage unavailable */ }
+    this.s.n = (this.s.n || 0) + 1; const text = JSON.stringify(this.s);
+    try { localStorage.setItem(KEY, text); } catch (e) { /* storage unavailable */ }
+    const app = globalThis.webkit && globalThis.webkit.messageHandlers && globalThis.webkit.messageHandlers.save; if (app) try { app.postMessage(text); } catch (e) { /* not in the Mac app */ }
   },
   reset() { this.s = fresh(); this.store(); },
 
