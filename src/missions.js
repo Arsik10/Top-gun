@@ -10,7 +10,7 @@ const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
 // spawn a hostile flight a few km from the player, on the map-centre side
 function waveAt(g, n, tier, skill, o = {}) {
-  const p = g.player.pos, m = g.world.map;
+  const p = g.lead.pos, m = g.world.map;
   let h = Math.hypot(p.x, p.z) > 3000 ? Math.atan2(-p.x, p.z) : Math.random() * 6.28;
   h += (Math.random() - 0.5) * 1.2;
   const d = o.dist || 7000;
@@ -221,14 +221,15 @@ function gorgeStrike(o) {
     onKill(g, victim) { if (victim === g.vars.core) blowCrater(g); },
     phases: [
       {
-        obj: (g) => `Fly the gorge below ${ROOF} m, under the radar  ·  ${km(Math.max(0, fromCrater(g.player.pos) - CRATER.outR))} km to the volcano`,
+        obj: (g) => `Fly the gorge below ${ROOF} m, under the radar  ·  ${km(Math.max(0, g.nearest((q) => fromCrater(q.pos)) - CRATER.outR))} km to the volcano`,
         start(g) { g.radio('Their radar sees everything above the rim. Stay in the gorge, stay low, stay fast.'); g.navLabel = 'GORGE'; },
-        check(g) { const z = g.player.pos.z - 1600; g.navPoint = { x: canyonCenter(z), y: 380, z }; return fromCrater(g.player.pos) < 5700 || !g.vars.core.alive; },
+        nav: (g, q) => { const z = q.pos.z - 1600; return { x: canyonCenter(z), y: 380, z }; }, // each pilot has his own marker ahead
+        check: (g) => g.nearest((q) => fromCrater(q.pos)) < 5700 || !g.vars.core.alive,
       },
       {
         obj: 'Climb the side of the volcano and roll over the rim',
         start(g) { g.radio('There is the volcano. Up its side, roll over the rim, and keep it low.'); g.navLabel = 'RIM'; g.navPoint = rim; },
-        check: (g) => fromCrater(g.player.pos) < CRATER.rimR - 100 || !g.vars.core.alive,
+        check: (g) => g.nearest((q) => fromCrater(q.pos)) < CRATER.rimR - 100 || !g.vars.core.alive,
       },
       {
         obj: (g) => `Dive into the crater and destroy the Command Core  ·  ${Math.round((g.vars.core.hp / g.vars.core.maxHp) * 100)}%`,
@@ -238,11 +239,11 @@ function gorgeStrike(o) {
       {
         obj: 'Pull out of the crater!',
         start(g) { g.navPoint = null; g.roof = null; g.radio('Direct hit! Pull up, get out of there!'); },
-        check: (g) => g.player.pos.y > CRATER.rim + 120 || fromCrater(g.player.pos) > CRATER.rimR + 250,
+        check: (g) => g.pilots.some((q) => q.alive && (q.pos.y > CRATER.rim + 120 || fromCrater(q.pos) > CRATER.rimR + 250)),
       },
       {
         obj: (g) => `The base is gone. Fight your way home  ·  ${g.count(1, 'fighter')} left`,
-        start(g) { g.radio('Bandits scrambling from the south, they want you bad. Fight your way out.'); g.addWing(1, o.fighters, o.tier, CRATER.x + 1500, 2900, clamp(g.player.pos.z + 6500, -15000, 15000), 0, o.skill); },
+        start(g) { g.radio('Bandits scrambling from the south, they want you bad. Fight your way out.'); g.addWing(1, o.fighters, o.tier, CRATER.x + 1500, 2900, clamp(g.lead.pos.z + 6500, -15000, 15000), 0, o.skill); },
         check: (g) => g.count(1, 'fighter') === 0,
       },
     ],
@@ -349,13 +350,13 @@ function recon(o) {
     },
     phases: [
       ...pts.map((_, i) => ({
-        obj: (g) => `Photograph site ${i + 1}/${pts.length} — fly within 700 m of the marker  ·  ${km(Math.hypot(g.player.pos.x - g.vars.wp[i].x, g.player.pos.z - g.vars.wp[i].z))} km`,
+        obj: (g) => `Photograph site ${i + 1}/${pts.length} — fly within 700 m of the marker  ·  ${km(g.nearest((q) => Math.hypot(q.pos.x - g.vars.wp[i].x, q.pos.z - g.vars.wp[i].z)))} km`,
         start(g) {
           g.navPoint = g.vars.wp[i]; g.navLabel = 'SITE ' + (i + 1);
           if (i === 0) g.radio('Camera pod is live. Get low over each site, then get out.');
           if (i === 2) { waveAt(g, o.ambush, o.tier, o.skill); g.radio('They have scrambled fighters. Finish the run!'); }
         },
-        check: (g) => g.player.pos.distanceTo(g.navPoint) < 700,
+        check: (g) => g.nearest((q) => q.pos.distanceTo(g.navPoint)) < 700,
       })),
       { obj: (g) => `Film is in the can. Shoot your way home  ·  ${g.count(1, 'fighter')} left`, start(g) { g.navPoint = null; waveAt(g, o.chase, o.tier, o.skill + 0.05); g.radio('Photos received. Bandits are cutting you off — clear a path.'); }, check: (g) => g.count(1, 'fighter') === 0 },
     ],

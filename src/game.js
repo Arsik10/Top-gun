@@ -11,7 +11,7 @@ import { turnRate } from './flight.js';
 
 const V = THREE.Vector3;
 const _a = new V(), _b = new V(), _c = new V(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _m = new THREE.Matrix4();
-const NEG_Z = new V(0, 0, -1);
+const NEG_Z = new V(0, 0, -1), RESPAWN = 10; // seconds until a downed pilot is back (co-op)
 const ENEMY_PAINTS = [[0x7a3b34, 0x5a2f2a, 0x1c1c1c], [0x6b6f52, 0x4d523c, 0xb03a2e], [0x4a4f58, 0x33373e, 0xc23b3b], [0x8a7a5a, 0x5f5340, 0x7a1f1f]];
 const ALLY_PAINT = [0x8d97a3, 0x737d8a, 0x2a57a8];
 const missileGeo = new THREE.CylinderGeometry(0.28, 0.28, 3.6, 6).rotateX(Math.PI / 2);
@@ -93,7 +93,7 @@ export class Game {
     this.time = 0; this.phaseIdx = -1; this.phase = null; this.phaseTime = 0; this.objective = '';
     this.ended = false; this.finished = false; this.result = null; this.endTimer = 0;
     this.feed = []; this.radioMsg = null; this.shake = 0; this.hitMarker = 0; this.flash = 0;
-    this.kills = 0; this.groundKills = 0; this.dmgTaken = 0; this.wave = 0;
+    this.downs = 0; this.kills = 0; this.groundKills = 0; this.dmgTaken = 0; this.wave = 0;
     // roof(x, z): highest altitude their radar cannot see; alarm: they know you are here; strikeTop: height attackers dive from
     this.roof = null; this.alarm = false; this.strikeTop = 0; this.todo = []; this.aiMinAlt = 230; this.playerThreat = 1;
     this.aimCone = 0.13; // angular radius of the gun circle
@@ -136,6 +136,8 @@ export class Game {
     return p;
   }
   get pilots() { return this.mate ? [this.player, this.mate] : [this.player]; }
+  get lead() { return !this.player.alive && this.mate && this.mate.alive ? this.mate : this.player; } // whoever is flying
+  nearest(f) { let b = Infinity; for (const q of this.pilots) if (q.alive) b = Math.min(b, f(q)); return b === Infinity ? f(this.player) : b; } // smallest value among the pilots in the air
   // the friend: flown on the other device
   addMate(f, st) {
     const jet = JET_BY_ID[f.jet], trail = TRAILS.find((t) => t.id === f.trail) || TRAILS[0], y = st.agl ? this.world.surfaceAt(st.x, st.z) + st.agl : st.y;
@@ -173,6 +175,7 @@ export class Game {
     return ac;
   }
   addWing(team, n, tier, cx, cy, cz, heading, skill, o = {}) {
+    if (this.mate && team === 1 && n > 1) n = Math.round(n * 1.35); // two pilots: a few more enemies
     const ids = o.jets || jetsOfTier(tier);
     const out = [];
     const rx = Math.cos(heading), rz = Math.sin(heading); // right vector for heading
@@ -274,7 +277,7 @@ export class Game {
         this.say(`Destroyed ${victim.name}`, 'good');
       } else if (src && src.name) { this.say(`${src.name} destroyed ${victim.name}`); if (src.isAircraft && src.team === 0 && !src.isMate && !this.guest && Math.random() < 0.5) this.radio(['Splash one!', 'Bandit down.', 'Good kill, good kill.', 'Scratch one.'][(Math.random() * 4) | 0], src.name.toUpperCase()); }
       else if (crash) this.say(`${victim.name} crashed`);
-    } else if (!victim.isPlayer) this.say(victim.isMate ? `${victim.name} is down` : `${victim.name} was lost`, 'bad');
+    } else if (victim.isPilot && this.mate) { victim.downT = RESPAWN; if (victim.isPlayer) this.downs++; else this.say(`${victim.name} is down`, 'bad'); } else if (!victim.isPlayer) this.say(`${victim.name} was lost`, 'bad');
     if (this.mission.onKill) this.mission.onKill(this, victim, src);
   }
   onArrive(ac) { if (this.mission.onArrive) this.mission.onArrive(this, ac); }
@@ -506,7 +509,7 @@ export class Game {
     this.ended = true;
     const p = this.player;
     const hpF = clamp(p.hp / p.maxHp, 0, 1);
-    this.result = { win, reason: reason || '', time: this.time, kills: this.kills, ground: this.groundKills, hp: hpF, wave: this.wave, stars: win ? (hpF > 0.6 ? 3 : hpF > 0.3 ? 2 : 1) : 0 };
+    this.result = { win, reason: reason || '', time: this.time, kills: this.kills, ground: this.groundKills, hp: hpF, wave: this.wave, stars: win ? Math.max(1, (hpF > 0.6 ? 3 : hpF > 0.3 ? 2 : 1) - this.downs) : 0 };
     this.endTimer = win ? 3.2 : 3.6;
     this.navPoint = null; this.warn = '';
     if (win) this.radio('Mission accomplished. Outstanding flying — return to base.', 'COMMAND', true);
@@ -519,19 +522,39 @@ export class Game {
       if (this.endTimer <= 0 && !this.finished) { this.finished = true; this.onEnd(this.result); }
       return;
     }
-    if (this.guest) return; // the host's business
+    const p = this.player, ph = this.mission.phases[this.phaseIdx]; if (ph && ph.nav) this.navPoint = ph.nav(this, p);
+    if (this.mate) { this.trackPilots(dt); this.bounds(dt); }
+    if (this.guest) return; // the rest is the host's business
     this.phaseTime += dt;
-    const p = this.player;
-    if (!p.alive) return this.end(false, p.crashed ? 'You crashed.' : 'You were shot down.');
+    if (!this.pilots.some((q) => q.alive)) return this.end(false, this.mate ? 'You were both shot down.' : p.crashed ? 'You crashed.' : 'You were shot down.');
+    if (this.mate) this.bringBack();
     for (const e of this.aircraft) if (e.essential && !e.alive) return this.end(false, `${e.name} was destroyed.`);
     for (const e of this.grounds) if (e.essential && !e.alive) return this.end(false, `${e.name} was destroyed.`);
-    if (this.world.outOfBounds(p.pos, 0)) {
-      this.oob += dt; this.warn = `LEAVING COMBAT ZONE — TURN BACK ${Math.ceil(12 - this.oob)}`;
-      if (this.oob > 12) return this.end(false, 'You left the combat zone.');
-    } else { if (this.oob > 0) this.warn = ''; this.oob = 0; }
+    if (!this.mate && this.bounds(dt)) return this.end(false, 'You left the combat zone.');
     const r = this.phase.check ? this.phase.check(this, dt) : null;
     if (typeof this.phase.obj === 'function') this.objective = this.phase.obj(this);
     if (r === true) this.nextPhase(); else if (typeof r === 'string') this.end(false, r);
+  }
+
+  // true when this pilot has been outside the combat zone for too long
+  bounds(dt) {
+    const p = this.player; if (!p.alive || !this.world.outOfBounds(p.pos, 0)) { if (this.oob > 0) this.warn = ''; this.oob = 0; return false; }
+    this.oob += dt; this.warn = `LEAVING COMBAT ZONE — TURN BACK ${Math.ceil(12 - this.oob)}`; if (this.oob <= 12) return false;
+    if (this.mate) { p.crashed = true; p.kill(null, true); } return true; // with a friend it only costs the jet
+  }
+  // ---------- co-op: a downed pilot returns behind the one still flying
+  trackPilots(dt) {
+    for (const q of this.pilots) {
+      if (!q.alive) { q.downT = Math.max(0, q.downT - dt); continue; } if ((q.traceT -= dt) > 0) continue; q.traceT = 0.5;
+      q.trace.push({ pos: q.pos.clone(), path: q.path.clone(), speed: q.speed }); if (q.trace.length > 14) q.trace.shift();
+    }
+  }
+  bringBack() {
+    for (const q of this.pilots) {
+      const other = q === this.player ? this.mate : this.player; if (q.alive || q.downT > 0 || !other.alive) continue;
+      const s = other.trace[Math.max(0, other.trace.length - 11)] || { pos: other.pos, path: other.path, speed: other.speed }, pos = s.pos.clone(); pos.y = Math.max(pos.y + 40, this.world.surfaceAt(pos.x, pos.z) + 150); // where the friend was five seconds ago: free of rock
+      q.revive(pos, s.path, clamp(s.speed, 170, 320)); this.net.back(q); this.say(q.isPlayer ? 'You are back' : `${q.name} is back`, 'good');
+    }
   }
 
   update(dt, ctl) {
@@ -564,7 +587,7 @@ export class Game {
     }
     if (this.smokers.some((s) => s.t <= 0)) this.smokers = this.smokers.filter((s) => s.t > 0);
     if (this.todo.length) { const due = []; for (const q of this.todo) if ((q.t -= dt) <= 0) due.push(q); if (due.length) { this.todo = this.todo.filter((q) => q.t > 0); for (const q of due) q.fn(); } }
-    if (this.aircraft.some((a) => a.removed && !a.isPlayer)) this.aircraft = this.aircraft.filter((a) => !a.removed || a.isPlayer);
+    if (this.aircraft.some((a) => a.removed && !a.isPilot)) this.aircraft = this.aircraft.filter((a) => !a.removed || a.isPilot);
     this.fx.update(dt);
     this.updateMission(dt);
     this.updateCamera(dt, ctl);
@@ -583,11 +606,13 @@ export class Game {
     if (p.alive) sfx.engineSet(p.throttle, p.ab, p.speed / p.stats.maxSpeed); else sfx.engineSet(0, false, 0);
   }
 
+  // the jet to look at: after the crash, the friend's
+  get watched() { const p = this.player, m = this.mate; return !p.alive && m && m.alive && p.downT < RESPAWN - 2.6 ? m : p; }
   updateCamera(dt, ctl) {
-    const p = this.player, cam = this.camera, lk = this.look;
+    const p = this.watched, cam = this.camera, lk = this.look;
     // chase camera: follows where the jet is going, not its bank, so the horizon stays readable while the jet rolls and flips
     if (p.alive) {
-      if (this.camMode === 1) this.camQ.copy(p.quat);
+      if (this.camMode === 1 && p.isPlayer) this.camQ.copy(p.quat);
       else {
         _q2.copy(p.path).multiply(_q.setFromAxisAngle(_a.set(0, 0, 1), -Math.sin(p.bank) * 0.16));
         this.camQ.slerp(_q2, 1 - Math.exp(-dt * 4.6));
@@ -603,7 +628,7 @@ export class Game {
     const free = Math.abs(lk.yaw) + Math.abs(lk.pitch) > 0.002;
     _q2.copy(this.camQ);
     if (free) _q2.multiply(_q.setFromAxisAngle(_a.set(0, 1, 0), -lk.yaw)).multiply(_q.setFromAxisAngle(_a.set(1, 0, 0), lk.pitch));
-    if (this.camMode === 1 && p.alive) {
+    if (this.camMode === 1 && p.alive && p.isPlayer) {
       cam.position.copy(p.pos).addScaledVector(p.up, 1.3).addScaledVector(p.fwd, -p.half * 0.45 + 2);
       p.mesh.visible = false;
     } else {

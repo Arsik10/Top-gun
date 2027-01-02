@@ -234,7 +234,7 @@ class App {
     this.updateControlsVisibility();
   }
   leaveBattle() {
-    if (this.game) { if (this.game.net) this.game.net.detach(); this.game.dispose(); this.game = null; }
+    if (this.game) { if (this.game.net) this.game.net.detach(this.game); this.game.dispose(); this.game = null; }
     this.state = 'menu';
     this.hud.clear();
     this.updateControlsVisibility();

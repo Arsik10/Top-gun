@@ -77,12 +77,12 @@ export class HUD {
               c.fillStyle = RED; c.fillRect(s.x - bw / 2, s.y - sz - 11 * u, bw * clamp(e.hp / e.maxHp, 0, 1), 4 * u);
             } else if (d < 9000) c.fillText(`${(d / 1000).toFixed(1)}`, s.x, s.y + sz + 9 * u);
           } else {
-            c.strokeStyle = e.kind !== 'fighter' ? '#8fe8ff' : BLU; c.lineWidth = 1.5 * u;
+            c.strokeStyle = e.isMate ? '#7dffb0' : e.kind !== 'fighter' ? '#8fe8ff' : BLU; c.lineWidth = 1.5 * u;
             const q = Math.max(6 * u, sz * 0.6);
             c.beginPath(); c.moveTo(s.x - q, s.y + q * 0.7); c.lineTo(s.x, s.y - q); c.lineTo(s.x + q, s.y + q * 0.7); c.stroke();
-            if (e.kind !== 'fighter' || d < 1500) {
-              font(11, e.kind !== 'fighter'); c.fillStyle = c.strokeStyle; c.textAlign = 'center';
-              c.fillText(e.kind !== 'fighter' ? `${e.name}  ${Math.round((e.hp / e.maxHp) * 100)}%` : e.name, s.x, s.y - q - 9 * u);
+            if (e.kind !== 'fighter' || e.isMate || d < 1500) {
+              font(11, e.kind !== 'fighter' || e.isMate); c.fillStyle = c.strokeStyle; c.textAlign = 'center';
+              c.fillText(e.kind !== 'fighter' || e.isMate ? `${e.name}  ${Math.round((e.hp / e.maxHp) * 100)}%` : e.name, s.x, s.y - q - 9 * u);
             }
           }
         }
@@ -261,6 +261,13 @@ export class HUD {
       // ---- radar (top right)
       this.radar(c, g, W - 86 * u - (touch ? 0 : 0), 96 * u, 68 * u, u, tgt);
     }
+
+    // ---- co-op: shot down, waiting to come back
+    if (!p.alive && g.mate && !g.ended) {
+      const back = g.mate.alive, t = Math.ceil(p.downT); c.fillStyle = 'rgba(0,0,0,0.42)'; c.fillRect(0, H * 0.7, W, 70 * u); c.textAlign = 'center';
+      font(22, true); c.fillStyle = back ? '#f2f6f8' : RED; c.fillText(back ? (t > 0 ? `SHOT DOWN — BACK IN ${t}` : 'COMING BACK …') : 'SHOT DOWN', W / 2, H * 0.7 + 25 * u); font(13); c.fillStyle = '#cfd8de'; c.fillText(back ? `${g.mate.name} keeps the mission alive` : 'Nobody is left in the air', W / 2, H * 0.7 + 51 * u);
+    }
+    if (g.net && g.net.waiting) { c.fillStyle = 'rgba(0,0,0,0.5)'; c.fillRect(0, H * 0.4, W, H * 0.16); c.textAlign = 'center'; font(20, true); c.fillStyle = '#f2f6f8'; c.fillText(`WAITING FOR ${(g.net.mate ? g.net.mate.name : 'YOUR FRIEND').toUpperCase()} …`, W / 2, H * 0.48); }
 
     // ---- objective + feed (top left)
     const ox = 14 * u, oy = 14 * u, ow = Math.min(W * 0.4, 430 * u);

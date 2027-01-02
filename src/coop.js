@@ -22,7 +22,7 @@ export class Coop {
   // both devices: a mission is about to be built
   begin(epoch) { this.session.epoch = epoch; this.g = null; this.early = []; this.waiting = true; this.since = this.now; this.off = null; this.jit = 0; this.sentAt = -1e9; this.ids = new Map(); this.nextId = 1; this.shotId = 1; this.hits = new Map(); this.ghosts = new Map(); this.hudSent = ''; this.hudAt = -1e9; this.hullAt = 0; }
   attach(g) { this.g = g; if (!this.host) this.tell({ k: 'ready' }); for (const ev of this.early.splice(0)) this.event(ev); }
-  detach() { this.g = null; this.session.epoch = 0; this.early = []; }
+  detach(g) { if (this.g === g) { this.g = null; this.session.epoch = 0; this.early = []; } } // not if the next mission has begun already
   tell(ev) { ev.e = this.session.epoch; this.session.push(ev); }
   name(e) { e.nid = this.nextId++; this.ids.set(e.nid, e); return e.nid; }
   makeTrack() { return new Track(); }

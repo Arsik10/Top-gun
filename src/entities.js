@@ -47,6 +47,7 @@ export class Aircraft {
     this.trailColor = o.trailColor || null; this.vapour = [null, null];
     this.role = o.role || 'fighter'; this.protect = o.protect || null; this.prefer = o.prefer || null;
     this.exposed = 0; // seconds spent above the radar roof
+    this.downT = 0; this.trace = []; this.traceT = 0; // co-op: seconds until a downed pilot returns; where he flew in the last seconds
     this.waypoints = o.waypoints || null; this.wp = 0; this.arrived = false; this.cruise = o.cruise || 0;
     this.essential = !!o.essential;
     this.kills = 0; this.lastHitBy = null; this.fxT = 0; this.jinkT = 0; this.turretCd = Math.random() * 2; this.turretBurst = 0;
@@ -184,6 +185,7 @@ export class Aircraft {
     this.pos.copy(pos); this.path.copy(path); this.quat.copy(path); this.bank = this.rollV = this.cp = this.cr = this.cy = 0; this.speed = speed; this.axes(); this.vel.copy(this.fwd).multiplyScalar(speed);
     this.hp = this.maxHp; this.alive = true; this.dying = 0; this.crashed = false; this.exposed = 0; this.lastHitBy = null; this.lockT = 0; this.locked = false; this.vapour = [null, null];
     for (const s of this.slots) { s.count = s.max; s.cd = 0; } this.flares = this.maxFlares; if (this.gun) { this.gun.heat = 0; this.gun.over = false; } if (this.remote) this.remote.s.length = 0;
+    if (this.isPlayer) { this.g.camQ.copy(path); this.g.boost = 1; this.g.boostLock = false; this.target = null; }
     if (this.removed) { this.removed = false; this.g.scene.add(this.mesh); } this.mesh.visible = true; this.mesh.position.copy(pos); this.mesh.quaternion.copy(path);
   }
   draw(dt) {

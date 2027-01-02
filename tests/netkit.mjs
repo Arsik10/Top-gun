@@ -14,6 +14,9 @@ export function wsServer(onClient, port = 0) {
 }
 export async function hub(port) { const all = new Set(); return wsServer((c) => { all.add(c); c.onmessage = (b) => { for (const o of all) if (o !== c) o.send(b); }; c.onclose = () => all.delete(c); }, port); }
 
+// a hub with a bad line: loses packets, delivers late and out of order
+export async function badHub({ loss = 0.2, delay = 120, jitter = 80 }) { const all = new Set(); return wsServer((c) => { all.add(c); c.onmessage = (b) => { for (const o of all) if (o !== c && Math.random() >= loss) setTimeout(() => o.send(b), delay + Math.random() * jitter); }; c.onclose = () => all.delete(c); }); }
+
 // just enough MQTT 3.1.1: connect, subscribe, publish with quality 0, ping
 export async function broker(port) {
   const subs = new Map(), seen = [];
