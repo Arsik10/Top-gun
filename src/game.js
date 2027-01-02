@@ -558,7 +558,7 @@ export class Game {
   }
 
   update(dt, ctl) {
-    if (this.net && this.net.waiting) { this.updateCamera(dt, ctl); this.world.update(this.camera.position, dt, this.player); this.net.after(); return; } // the friend's device is still loading
+    if (this.net && (this.net.waiting || this.net.session.shaky)) { this.updateCamera(dt, ctl); this.world.update(this.camera.position, dt, this.player); this.net.after(); return; } // the friend's device is still loading, or the line is down: nobody gets shot meanwhile
     this.time += dt;
     this.applyInput(ctl, dt);
     for (const a of this.aircraft) { a.incoming = 0; a.threat = null; }

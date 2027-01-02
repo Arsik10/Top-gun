@@ -60,7 +60,7 @@ export class HUD {
           const d = e.aim.distanceTo(p.pos);
           const s = this.proj(cam, e.aim);
           const enemy = e.team === 1, isT = e === tgt;
-          if (!s.on) continue;
+          if (!s.on) { if (e.isMate) this.edgeArrow(c, s, '#7dffb0', u, `${e.name} ${(d / 1000).toFixed(1)}`); continue; }
           if (!enemy && !e.isAircraft) continue;
           const sz = clamp((e.radius * 1.5 * focal) / d, 13 * u, 70 * u);
           if (enemy) {
@@ -267,7 +267,7 @@ export class HUD {
       const back = g.mate.alive, t = Math.ceil(p.downT); c.fillStyle = 'rgba(0,0,0,0.42)'; c.fillRect(0, H * 0.7, W, 70 * u); c.textAlign = 'center';
       font(22, true); c.fillStyle = back ? '#f2f6f8' : RED; c.fillText(back ? (t > 0 ? `SHOT DOWN — BACK IN ${t}` : 'COMING BACK …') : 'SHOT DOWN', W / 2, H * 0.7 + 25 * u); font(13); c.fillStyle = '#cfd8de'; c.fillText(back ? `${g.mate.name} keeps the mission alive` : 'Nobody is left in the air', W / 2, H * 0.7 + 51 * u);
     }
-    if (g.net && g.net.waiting) { c.fillStyle = 'rgba(0,0,0,0.5)'; c.fillRect(0, H * 0.4, W, H * 0.16); c.textAlign = 'center'; font(20, true); c.fillStyle = '#f2f6f8'; c.fillText(`WAITING FOR ${(g.net.mate ? g.net.mate.name : 'YOUR FRIEND').toUpperCase()} …`, W / 2, H * 0.48); }
+    if (g.net && (g.net.waiting || g.net.session.shaky)) { c.fillStyle = 'rgba(0,0,0,0.5)'; c.fillRect(0, H * 0.4, W, H * 0.16); c.textAlign = 'center'; font(20, true); c.fillStyle = '#f2f6f8'; c.fillText(`${g.net.waiting ? '' : 'CONNECTION LOST — '}WAITING FOR ${(g.net.mate ? g.net.mate.name : 'YOUR FRIEND').toUpperCase()} …`, W / 2, H * 0.48); }
 
     // ---- objective + feed (top left)
     const ox = 14 * u, oy = 14 * u, ow = Math.min(W * 0.4, 430 * u);

@@ -16,6 +16,7 @@ import { Post } from './post.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CAMPAIGN, buildMode, buildSpecial } from './missions.js';
 import { ComboReader } from './cheats.js';
+import { Together } from './together.js';
 import { Session, missionFrom } from './party.js';
 import { Coop } from './coop.js';
 import { HubLink, RelayLink } from './link.js';
@@ -121,6 +122,7 @@ class App {
     this.input = new Input();
     this.input.bind(this.canvas, document.body);
     this.hangar = new Hangar(this.renderer);
+    this.party = new Together(this);
     this.ui = new UI(this);
     this.state = 'menu'; this.game = null; this.lastMission = null;
     this.touchEl = document.getElementById('touch'); this.pauseBtn = document.getElementById('pauseBtn');
@@ -239,8 +241,8 @@ class App {
     this.hud.clear();
     this.updateControlsVisibility();
   }
-  pause() { if (this.state !== 'play' || this.game.ended) return; this.state = 'pause'; sfx.engineSet(0, false, 0); this.updateControlsVisibility(); this.ui.showPause(); }
-  resume() { if (this.state !== 'pause') return; this.state = 'play'; this.ui.hide(); this.input.reset(); this.input.throttle = this.game.player.throttle; this.updateControlsVisibility(); }
+  pause(byMate = false) { if (this.state !== 'play' || this.game.ended) return; this.state = 'pause'; if (!byMate) this.party.tell('pause'); sfx.engineSet(0, false, 0); this.updateControlsVisibility(); this.ui.showPause(byMate); } // in co-op both stop
+  resume(byMate = false) { if (this.state !== 'pause') return; if (!byMate) this.party.tell('resume'); this.state = 'play'; this.ui.hide(); this.input.reset(); this.input.throttle = this.game.player.throttle; this.updateControlsVisibility(); }
 
   finish(r) {
     const m = this.game.mission, tier = m.tier || 1, mult = m.mult || 1;

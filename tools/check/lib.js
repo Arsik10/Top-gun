@@ -1,6 +1,6 @@
 const { chromium } = require('playwright');
 exports.open = async (o = {}) => {
-  const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', ...(process.env.CHROME_ARGS || '').split(' ').filter(Boolean)] });
   const ctx = await b.newContext({ viewport: { width: o.w || 1120, height: o.h || 560 }, deviceScaleFactor: o.dpr || 1, hasTouch: !!o.touch, isMobile: !!o.touch });
   const p = await ctx.newPage(); const errs = [];
   p.on('pageerror', (e) => errs.push('PAGEERROR ' + e.message + (e.stack || '').split('\n').slice(1, 4).join('|')));

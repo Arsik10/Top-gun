@@ -11,7 +11,7 @@ const _q = new THREE.Quaternion();
 class Track {
   constructor() { this.s = []; }
   push(t, r) { const s = this.s; if (s.length && t <= s[s.length - 1].t) return; r.t = t; s.push(r); if (s.length > 30) s.shift(); }
-  at(t) { const s = this.s; let i = s.length - 1; while (i > 0 && s[i].t > t) i--; const a = s[i], b = s[i + 1]; return b && t > a.t ? [a, b, (t - a.t) / (b.t - a.t), 0] : [a, a, 0, clamp(t - a.t, 0, 450) / 1000]; } // before, after, how far between, seconds beyond the newest
+  at(t) { const s = this.s; let i = s.length - 1; while (i > 0 && s[i].t > t) i--; const a = s[i], b = s[i + 1]; return b && t > a.t ? [a, b, (t - a.t) / (b.t - a.t), 0] : [a, a, 0, clamp(t - a.t, 0, 1000) / 1000]; } // before, after, how far between, seconds beyond the newest
 }
 
 export class Coop {

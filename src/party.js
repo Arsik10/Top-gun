@@ -24,10 +24,10 @@ export function cleanMission(m) {
 export const missionFrom = (m) => (m.t === 'c' ? CAMPAIGN.find((x) => x.id === m.id) : buildSpecial(m.op, m.side, m.diff, m.tier));
 
 export class Session {
-  // ask(name, answer): the host decides about a guest.   on(kind, value): link, joined, failed, left, shaky, event, state
+  // ask(name, answer, kind of link): the host decides about a guest.   on(kind, value): link, joined, failed, left, shaky, event, state
   constructor({ host, links, profile, ask, on, clock = () => performance.now() }) {
     this.host = host; this.version = PROTO; this.profile = cleanProfile(profile); this.ask = ask || ((n, answer) => answer(true)); this.on = on; this.clock = clock;
-    this.id = 1 + Math.floor(Math.random() * 4294967290); this.epoch = 0; this.over = false; this.asked = new Map(); this.links = []; this.mate = null; this.mateId = 0; this.fresh(); for (const l of links) this.add(l);
+    this.id = 1 + Math.floor(Math.random() * 4294967290); this.epoch = 0; this.over = false; this.patience = GONE; this.asked = new Map(); this.links = []; this.mate = null; this.mateId = 0; this.fresh(); for (const l of links) this.add(l);
   }
   fresh() { this.rel = new Reliable(); this.seq = 0; this.last = -1; this.heard = this.clock(); this.sent = this.pinged = this.warm = -1e9; this.shaky = false; this.rtt = 0; this.via = null; this.fast = false; this.fastHeard = 0; if (this.direct) this.direct.close(); this.direct = null; }
   add(link) { link.onmessage = (b) => this.receive(link, b); link.onstate = (state) => this.on('link', { kind: link.kind, state, link }); this.links.push(link); }
@@ -59,7 +59,7 @@ export class Session {
       if (m.v !== this.version) return this.note({ t: 'version', to: from }, link); if (this.mateId && from !== this.mateId) return this.note({ t: 'full', to: from }, link);
       const a = this.asked.get(from), yes = () => this.note({ t: 'welcome', to: from, p: this.profile }, link); if (from === this.mateId) return yes(); if (a === false) return this.note({ t: 'no', to: from }, link); if (a !== undefined) return; // still thinking
       const p = cleanProfile(m.p); this.asked.set(from, null); if (this.asked.size > 50) this.asked.clear();
-      this.ask(p.name, (ok) => { if (!ok) { this.asked.set(from, false); return; } this.asked.delete(from); if (this.mateId) return; this.meet(from, p, link); yes(); });
+      this.ask(p.name, (ok) => { if (!ok) { this.asked.set(from, false); return; } this.asked.delete(from); if (this.mateId) return; this.meet(from, p, link); yes(); }, link.kind);
     } else if (!this.host && !this.mateId && m.to === this.id) {
       if (m.t === 'welcome') this.meet(from, cleanProfile(m.p), link);
       else if (!this.over && ['full', 'no', 'version'].includes(m.t)) { this.over = true; this.on('failed', { full: 'That party is already full.', no: 'The host declined.', version: 'Your friend has a different version of the game. Install the same version on both devices.' }[m.t]); }
@@ -89,7 +89,7 @@ export class Session {
     if (t - this.sent >= IDLE_EVERY) this.sendState([], [], 0);
     if (t - this.pinged >= 2000) { this.pinged = t; this.note({ t: 'ping', to: this.mateId, s: t }, this.fast ? this.direct : this.via); }
     if (this.fast && t - this.fastHeard > 2500 && t - this.heard < 2500) { this.fast = false; } else if (this.direct && this.direct.state === 'open' && !this.fast && t - this.fastHeard < 500) this.fast = true;
-    const quiet = t - this.heard; if (quiet > GONE) this.left('lost the connection'); else if (quiet > QUIET && !this.shaky) { this.shaky = true; this.on('shaky', true); }
+    const quiet = t - this.heard; if (quiet > this.patience) this.left('lost the connection'); else if (quiet > QUIET && !this.shaky) { this.shaky = true; this.on('shaky', true); }
   }
   left(why) { const name = this.mate.name; this.mate = null; this.mateId = 0; this.fresh(); if (!this.host) this.over = true; this.on('left', { name, why }); }
   close() { if (this.mate) for (let i = 0; i < 2; i++) this.note({ t: 'bye', to: this.mateId }, this.via); this.on = () => {}; this.over = true; this.mate = null; this.mateId = 0; if (this.direct) this.direct.close(); const l = this.links; this.links = []; setTimeout(() => l.forEach((q) => q.close()), 120); }
