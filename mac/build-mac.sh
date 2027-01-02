@@ -3,7 +3,7 @@
 # Needs: zig (pip install ziglang, or ZIG=/path/to/zig), rcodesign (cargo install apple-codesign, or RCODESIGN=/path), python3, zip, and www/game.js (npm run build).
 set -euo pipefail
 cd "$(dirname "$0")"; ROOT="$(cd .. && pwd)"; ZIG="${ZIG:-zig}"; RCODESIGN="${RCODESIGN:-rcodesign}"; OUT="${OUT:-$ROOT/dist/PullingGs-Mac.zip}"
-VERSION="${VERSION_NAME:-$(python3 -c "import json;print(json.load(open('$ROOT/package.json'))['version'])")}"; BUILD="${VERSION_CODE:-1}"
+VERSION="${VERSION_NAME:-$(node -p "require('$ROOT/package.json').version.split('.').slice(0,2).join('.')")}"; BUILD="${VERSION_CODE:-1}"
 [ -f "$ROOT/www/game.js" ] || { echo "www/game.js missing - run: npm run build"; exit 1; }
 W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT; TOP="$W/Pulling Gs for Mac"; APP="$TOP/Pulling Gs.app"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$(dirname "$OUT")"
 

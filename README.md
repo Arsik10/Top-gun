@@ -1,6 +1,6 @@
 # Pulling Gs
 
-An offline 3D jet-combat game for **PC (any modern browser)** and **Android phones/tablets**, alone or with a friend.
+An offline 3D jet-combat game for **PC (any modern browser)**, **Mac** and **Android phones/tablets**, alone or with a friend.
 Fast arcade dogfighting: full 90° banks, flips and loops from one stick, a close-up gun view, IR and radar missiles,
 flares, rockets, bombs and guided air-to-ground weapons.
 
@@ -14,12 +14,13 @@ synthesized at runtime, and nothing is downloaded, so the game is tiny. Alone it
 |---|---|
 | **Android** | Copy `dist/PullingGs.apk` to the phone and open it (allow "install unknown apps" when asked). Android 7.0+. |
 | **PC** | Open `www/index.html` in Chrome, Edge or Firefox — or run `npm start` and open http://localhost:8080 |
+| **Mac** | The same page works in Safari and Chrome. `npm run mac` also builds an app (macOS 11+, Apple chips and Intel); how to open it the first time is in `mac/READ ME FIRST.txt`. |
 
 Progress is saved on the device automatically.
 
 ## Play together
 
-Two players fly the campaign and the special operations side by side, on any mix of phones and PCs. Both need the same
+Two players fly the campaign and the special operations side by side, on any mix of phones, PCs and Macs. Both need the same
 version of the game. Choose **PLAY TOGETHER** in the menu; one hosts, the other joins, the host picks the missions.
 
 | Where you are | What to do |
@@ -51,7 +52,7 @@ jets that can supercruise (F-22, YF-23, Su-57 and others) then stay supersonic w
 **Touch** — left thumb: floating stick (drag anywhere on the left side). Right side: `GUN` (hold; the view closes in and
 the turn slows for aiming), `MISSILE` (fires the selected weapon), `FLARE`, `TARGET` (next enemy), `WEAPON`,
 `AFTERBURNER` (burns a recharging fuel bar) and `BRAKE`. **Swipe anywhere else on the right side to look around**; the
-view swings back behind the jet when you let go.
+view swings back behind the jet when you let go. The **eye** next to the radar switches to the cockpit and back.
 
 **Keyboard / mouse**
 
@@ -64,7 +65,7 @@ view swings back behind the jet when you let go.
 | Fire selected weapon | `F` or right mouse |
 | Switch weapon / next target | `R` / `T` (or `Tab`) |
 | Look around | hold `V` or the middle mouse button and move the mouse |
-| Flares / camera | `G` / `C` |
+| Flares / cockpit view | `G` / `C` |
 | Pause | `Esc` or `P` |
 
 Gamepads work too: left stick flies, right stick looks around, RT gun, A fire, B flares, X target, Y weapon,
@@ -91,6 +92,12 @@ Campaign difficulty, stick sensitivity, graphics quality (Low / Medium / High) a
 - **Armory** — choose a primary air-to-air missile and a secondary ordnance load per aircraft
   (heat-seekers, radar missiles, rocket pods, bombs, guided air-to-ground missiles).
 - **Customization** — paint schemes, wingtip trail colors and tail emblems.
+- **Cockpits** — every jet can be flown from the pilot's seat: working instruments in three styles (dials, mixed,
+  one wide display), sight glass, hands that move with your controls. From outside you see the pilot under the canopy.
+- **Weather and light** — closed seas of clouds, single cumulus, grey ceilings; dawn, midday, dusk, last light and night
+  with stars, moonlit water and town lights. At night the jets carry position lights, strobes and glowing strips.
+  Battle modes let you choose place, time and clouds.
+- **Vapour** — over the wings in hard turns, a cone at the speed of sound (with a bang), contrails high up.
 - **Moving parts** — flaps, ailerons, elevons, rudders, tailplanes and canards deflect with your stick, and the jets
   that have vectoring nozzles (F-22, Su-57, Su-35, Su-75 and, as a guess, F-47) swivel them. Watch the control check
   in the hangar, or swipe to look at your own jet in flight.
@@ -125,8 +132,7 @@ Details and requirements are in `assets/models/README.md`.
 
 Settings → *Graphics* picks a preset (Low / Medium / High); *Effects* switches each technique on its own:
 procedural noise, normal & roughness maps, parallax occlusion, clearcoat flake paint, planar reflections, soft
-shadows, ambient occlusion, leaf translucency, ripple simulation, volumetric smoke, volumetric clouds, god rays,
-heat haze, per-object motion blur, bloom and colour grade. The sky is computed from Rayleigh/Mie scattering for
+shadows, ambient occlusion, leaf translucency, ripple simulation, volumetric smoke, god rays, heat haze, per-object motion blur, bloom and colour grade. Clouds are traced through a real layer at every level. The sky is computed from Rayleigh/Mie scattering for
 each time of day and also lights the aircraft (HDRI-style).
 
 Phones default to Medium at 30 fps. The game lowers its internal resolution by itself when a device cannot keep
@@ -139,6 +145,7 @@ npm install
 npm run build        # bundles src/ into www/game.js
 npm run models       # optional: embed assets/models/*.glb into www/models.js
 npm run apk          # build + package dist/PullingGs.apk
+npm run mac          # build + package dist/PullingGs-Mac.zip (needs zig and rcodesign, see mac/build-mac.sh)
 ```
 
 `npm run apk` uses plain command-line Android tools (no Gradle / Android Studio). On Ubuntu/Debian:
@@ -167,9 +174,11 @@ src/        game source (ES modules, three.js)
   entities.js  arcade flight, damage, weapons
   ai.js        AI pilots
   game.js      battle runtime (projectiles, mission flow, camera)
-  world.js     procedural terrain, water, trees, sky, clouds
+  cockpit.js   the view from the pilot's seat;  panel.js  its instruments
+  lights.js    position lights, strobes, formation strips;  vapour.js  wing vapour, sonic cone, contrails
+  world.js     procedural terrain, trees, sky;  clouds.js  the cloud layer;  water.js  the sea
   gfx.js       effect switches, atmosphere, baked textures, material patches
-  post.js      off-screen pipeline (volumetric clouds, god rays, AO, motion blur, grade)
+  post.js      off-screen pipeline (god rays, AO, motion blur, glow, grade)
   airframes.js aircraft shapes in metres (cross-sections, planforms, intakes, nozzles) and which surfaces move
   jetbuild.js  turns an airframe into geometry
   skin.js      paints each aircraft: camouflage, panel lines, wear
@@ -179,6 +188,7 @@ src/        game source (ES modules, three.js)
 www/        the playable game (index.html, style.css, bundled game.js, models.js)
 assets/     drop-in 3D models (assets/models/*.glb)
 android/    WebView wrapper, nearby play (Hub.java, Nearby.java) + build-apk.sh
+mac/        start program, packaging and read-me of the Mac version
 dist/       PullingGs.apk
 tests/      `npm test`: rules without a browser
 tools/      local server, model packer, play checks (tools/check), sources of the logo and app icon (tools/brand)

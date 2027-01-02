@@ -87,12 +87,14 @@ void main(){
     if(!in_){ in_=true; float lo=tp, hi=t, a0=fp, a1=f; for(int k=0;k<FIND;k++){ float q=0.5*(lo+hi), v=look(o+d*q,q).r+skin; if(v>0.0){ hi=q; a1=v; } else { lo=q; a0=v; } } rim=mix(lo,hi,clamp(a0/min(a0-a1,-0.001),0.0,1.0)); hi=rim+THICK*0.3; if(hi<t-1.0){ t=hi; fresh=true; continue; } }
     float dz=max(m.r,0.0), h=clamp((p.y-y0)/H,0.0,1.0), s=clamp((m.r+skin)/(skin+30.0+t*0.004),0.0,1.0); s*=s*smoothstep(0.0,0.05,(p.y-y0)/H+0.015)*smoothstep(14.0,150.0,t);
     float st=max(THICK+t*0.005,dz*0.30), e=1.0-exp(-s*st*0.040);
-#ifdef LOOSE
     // steep sides: the baked light changes there within a few metres, so they get billows and light of their own from the map turned upright
-    if(seen<2){ side=look(p+uSunDir*(70.0+t*0.006),t).r; wall=max(wall,smoothstep(1.3,3.6,f/max(t-rim,1.0))); if(wall>0.0){ float y=p.y-y0; bulge=(lump(vec2(p.x+p.z*0.41,y*1.2+700.0),WALLK,t*px).r+lump(vec2(p.z-p.x*0.33,y*1.2+4300.0),WALLK,t*px).r)*0.5; } } seen++;
-    m.b=mix(m.b,clamp((bulge-0.20)*2.1,0.0,1.25),wall); float lit=mix(mix(m.g,1.0,0.35),0.35+1.05*clamp((bulge-0.16)*2.0,0.0,1.0),wall)*smoothstep(150.0,-90.0,side)*(0.55+0.45*h), seep=exp(-dz*0.0036)*(1.0-h)*0.16;
+    if(seen<2&&t<9000.0){ wall=max(wall,smoothstep(1.3,3.6,f/max(t-rim,1.0))*smoothstep(9000.0,5000.0,t)); if(wall>0.0){ float y=p.y-y0; bulge=(lump(vec2(p.x+p.z*0.41,y*1.2+700.0),WALLK,t*px).r+lump(vec2(p.z-p.x*0.33,y*1.2+4300.0),WALLK,t*px).r)*0.5; } } seen++;
+    m.b=mix(m.b,clamp((bulge-0.20)*2.1,0.0,1.25),wall);
+#ifdef LOOSE
+    if(seen<2) side=look(p+uSunDir*(70.0+t*0.006),t).r;
+    float lit=mix(mix(m.g,1.0,0.35),0.35+1.05*clamp((bulge-0.16)*2.0,0.0,1.0),wall)*smoothstep(150.0,-90.0,side)*(0.55+0.45*h), seep=exp(-dz*0.0036)*(1.0-h)*0.16;
 #else
-    float lit=m.g*(0.30+0.70*exp(-dz*0.0062))*(0.42+0.58*h)*(CREASE+(1.0-CREASE)*m.b), seep=exp(-dz*0.0042)*(1.0-h)*0.30;
+    float lit=mix(m.g,m.g*0.35+0.15+0.95*clamp((bulge-0.16)*2.0,0.0,1.0),wall)*(0.30+0.70*exp(-dz*0.0062*(1.0-0.7*wall)))*(0.42+0.58*h)*(CREASE+(1.0-CREASE)*m.b), seep=exp(-dz*0.0042)*(1.0-h)*0.30;
 #endif
     vec3 c=uShade*(0.38+0.62*m.b*mix(0.6,1.0,h))*1.15+uLit*(lit*LITK+seep); c+=edge*(1.0-min(dz/110.0,1.0))*(0.25+0.75*m.g);
     if(tHit<0.0&&e>0.02) tHit=t; C+=(1.0-A)*e*c; A+=(1.0-A)*e; t+=st; tp=t;

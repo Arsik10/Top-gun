@@ -5,7 +5,7 @@ import { CAMPAIGN, SPECIAL, buildSpecial } from './missions.js';
 import { encodeState, decodeState, Reliable, MAX_PACKET } from './wire.js';
 import { DirectLink } from './link.js';
 
-const PROTO = 1, ASK_EVERY = 500, IDLE_EVERY = 330, QUIET = 4000, GONE = 15000;
+const PROTO = 2, ASK_EVERY = 500, IDLE_EVERY = 330, QUIET = 4000, GONE = 15000;
 const has = (o, k) => typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k), int = (v, a, b) => (Number.isFinite(v) ? Math.max(a, Math.min(b, Math.round(v))) : a), one = (list, id, other) => (list.some((x) => x.id === id) ? id : other);
 
 // ---------- nothing from the other side is used as it comes

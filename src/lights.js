@@ -41,7 +41,7 @@ export class Lamps {
       const S = lampSpots(a.jetId), far = Math.min(1, 1.25 - d / 11000) * dark * 1.5, ph = (i * 0.37) % 1, sw = AF[a.jetId].swing, R = a.mesh.rig.sweep * Math.PI / 180;
       for (let k = 0; k < S.kind.length; k++) {
         const kd = S.kind[k], g = lampGlow(kd, t, ph) * far; if (g <= 0) continue; let x = S.pos[k * 3], z = S.pos[k * 3 + 2];
-        if (sw && k < 4) { const sg = Math.sign(x), px = sg * sw.px, pz = sw.ps - AF[a.jetId].L / 2, dx = x - px, dz = z - pz, q = sg * R; x = px + dx * Math.cos(q) - dz * Math.sin(q) * 0; z = pz + dz + Math.abs(dx) * Math.sin(R); x = px + sg * Math.abs(dx) * Math.cos(R); }
+        if (sw && k < 4) { const sg = Math.sign(x), px = sg * sw.px, out = Math.abs(x - px); z += out * Math.sin(R); x = px + sg * out * Math.cos(R); } // swept with the wing
         _v.set(x, S.pos[k * 3 + 1], z).applyQuaternion(a.mesh.quaternion).add(a.mesh.position); p[n * 3] = _v.x; p[n * 3 + 1] = _v.y; p[n * 3 + 2] = _v.z; const q = TONE[kd]; c[n * 4] = q[0] * g; c[n * 4 + 1] = q[1] * g; c[n * 4 + 2] = q[2] * g; c[n * 4 + 3] = SIZE[kd]; n++;
       }
     }

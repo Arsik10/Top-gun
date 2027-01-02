@@ -1,0 +1,23 @@
+PULLING Gs @VERSION@
+
+Open index.html in Chrome, Edge or Firefox. Playing alone needs no internet.
+
+S climb   W dive   A / D bank and turn   Q / E barrel roll
+Shift afterburner   B brake   Space gun   F fire weapon   R switch weapon
+T next target   G flares   C cockpit view   hold V + mouse look around   Esc pause
+(or the arrow keys, left mouse button for the gun, right one for the weapon; gamepads work too)
+
+NEW: cockpit view (C), night and last-light missions, seas of clouds, vapour.
+     Battle modes: choose place, time and clouds yourself.
+
+PLAYING WITH A FRIEND  (menu: PLAY TOGETHER, both need version @VERSION@; PC, Mac and Android mix)
+
+Different places:  one hosts and tells the party code, the other types it. Both need internet.
+Same Wi-Fi as a phone:  the phone hosts, you type the address shown on it.
+                        If the browser asks to find devices on your network, allow it.
+No Wi-Fi:  turn on a phone's hotspot and connect to it.
+
+CHEATS  (main menu or pause screen: type the word, or press the arrow keys)
+TALONMASTER   up up down down left right left right        everything unlocked
+REPAIR        left down right up left down right up         in a mission: everything back to full
+All others are listed in the README of the project.

@@ -1,6 +1,6 @@
 {
   "name": "pulling-gs",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "private": true,
   "description": "Offline 3D jet combat game for PC and Android",
   "scripts": {
@@ -9,7 +9,8 @@
     "start": "node tools/serve.js",
     "apk": "npm run build && bash android/build-apk.sh",
     "models": "node tools/pack-models.js",
-    "test": "node --no-warnings --test --test-timeout=30000 --test-force-exit tests/*.test.mjs"
+    "test": "node --no-warnings --test --test-timeout=30000 --test-force-exit tests/*.test.mjs",
+    "mac": "npm run build && bash mac/build-mac.sh"
   },
   "devDependencies": {
     "esbuild": "^0.24.0",

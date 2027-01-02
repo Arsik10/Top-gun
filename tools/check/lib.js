@@ -6,7 +6,7 @@ exports.open = async (o = {}) => {
   p.on('pageerror', (e) => errs.push('PAGEERROR ' + e.message + (e.stack || '').split('\n').slice(1, 4).join('|')));
   p.on('console', (m) => { if (m.type() === 'error' || (m.type() === 'warning' && !/GPU stall|swiftshader/i.test(m.text()))) errs.push(m.text().slice(0, 900)); });
   await p.addInitScript((q) => { try { const k = 'skytalon_save_v1', d = JSON.parse(localStorage.getItem(k) || '{}'); d.settings = Object.assign(d.settings || {}, q); localStorage.setItem(k, JSON.stringify(d)); } catch (e) {} }, { quality: o.q === undefined ? 2 : o.q, sound: false, fps: 60, ...(process.env.VIEW ? { view: process.env.VIEW } : {}), ...(o.settings || {}) });
-  await p.goto(o.url || 'file://' + require('path').join(__dirname, '../../www/index.html'));
+  await p.goto(o.url || process.env.PAGE || 'file://' + require('path').join(__dirname, '../../www/index.html'));
   await p.waitForFunction(() => window.app && window.__dbg, null, { timeout: 30000 });
   await p.evaluate(() => { app.lockRes = true; __dbg.save.s.cheats.allJets = true; });
   return { b, p, errs };
