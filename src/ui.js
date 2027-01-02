@@ -36,8 +36,9 @@ export class UI {
   }
   toast(msg, bad) {
     const t = this.toastEl;
+    clearTimeout(this._tt); if (!msg) { t.className = ''; return; }
     t.textContent = msg; t.className = 'show' + (bad ? ' bad' : '');
-    clearTimeout(this._tt); this._tt = setTimeout(() => (t.className = ''), 2600);
+    this._tt = setTimeout(() => (t.className = ''), 2600);
   }
   hide() { this.root.innerHTML = ''; this.root.className = ''; }
   go(screen) { this.screen = screen; this.app.party.lookAround(screen === 'party'); this.render(); }
@@ -175,7 +176,7 @@ export class UI {
         <div class="btns"><button class="btn" data-act="go:hangar">HANGAR</button><button class="btn red" data-act="pleave">LEAVE PARTY</button></div>`;
     } else if (P.state === 'hosting') {
       const s = P.net.internet;
-      h = `<h2>Waiting for your friend</h2>${P.request ? `<div class="ask"><b>${P.request.name}</b> nearby wants to join. <button class="btn pri" data-act="panswer:1">ACCEPT</button><button class="btn" data-act="panswer:0">DECLINE</button></div>` : ''}${err}
+      h = `<h2>Waiting for your friend</h2>${this.askBox()}${err}
         <div class="code">${P.code.slice(0, 3)}<i></i>${P.code.slice(3)}</div><p>${s === 'open' ? 'Anywhere: your friend types this code under PLAY TOGETHER.' : 'Connecting to the internet for the party code …'}</p>
         ${P.canNearby ? `<p>Same Wi-Fi or hotspot: your friend's phone shows this party by itself.${P.addresses.length ? ` On a PC they type <b>${P.addresses[0]}</b>.` : ''}</p>` : ''}<div class="btns"><button class="btn" data-act="pleave">CANCEL</button></div>`;
     } else if (P.state === 'joining') h = `<h2>${P.back ? `Connection lost. Returning to ${P.way.what} …` : `Joining ${P.way.what} …`}</h2><p>${P.hint}</p><div class="btns"><button class="btn" data-act="pleave">CANCEL</button></div>`;
@@ -186,14 +187,16 @@ export class UI {
         ${P.canNearby ? `<h4>PARTIES NEARBY</h4><div id="near">${this.nearList()}</div>` : '<p class="hint">To join a phone on the same Wi-Fi, type the address shown there instead of a code.</p>'}`;
     return `${this.topbar('PLAY TOGETHER')}<div class="panel brief scroll party">${h}</div>`;
   }
+  askBox() { const r = this.app.party.request; return r ? `<div class="ask"><b>${r.name}</b> nearby wants to join. <button class="btn pri" data-act="panswer:1">ACCEPT</button><button class="btn" data-act="panswer:0">DECLINE</button></div>` : ''; }
   nearList() { const l = this.app.party.near; return l.length ? l.map((p, i) => `<button class="btn near" data-act="pnear:${i}">${cleanName(p.name)}<small>${String(p.address).replace(/[^0-9.]/g, '')}</small></button>`).join('') : '<p class="hint">Looking on this Wi-Fi … Both phones must be on the same Wi-Fi, or one on the other\'s hotspot.</p>'; }
   nearby() { const el = $('#near'); if (el) el.innerHTML = this.nearList(); }
+  asked(name) { if (this.app.state === 'pause') this.showPause(); else if (this.app.state !== 'menu' || this.screen !== 'party') this.toast(`${name} wants to join your party. ${this.app.state === 'menu' ? 'Open PLAY TOGETHER' : 'Pause'} to answer.`); }
   party() { if (this.app.state === 'menu' && (this.screen === 'party' || this.screen === 'main')) this.render(); } // something about the party changed
   keepName() { const c = $('#callsign'); if (c) this.app.party.callsign = cleanName(c.value); }
   on_phost() { sfx.click(); this.keepName(); this.app.party.hostParty(); }
   on_pjoin() { sfx.click(); this.keepName(); this.app.party.join($('#joinCode').value); }
   on_pnear(i) { const p = this.app.party.near[+i]; if (!p) return; sfx.click(); this.keepName(); this.app.party.joinAt(p.address, p.port, `${cleanName(p.name)}'s party`); }
-  on_panswer(y) { sfx.click(); this.app.party.answer(y === '1'); }
+  on_panswer(y) { sfx.click(); this.app.party.answer(y === '1'); if (this.app.state === 'pause') this.showPause(); }
   on_pleave() { sfx.click(); this.app.party.leave(); this.go('party'); }
 
   vHangar() {
@@ -287,7 +290,7 @@ export class UI {
   showPause(byMate) {
     const P = this.app.party, duo = P.on && this.app.game.net;
     this.root.className = 'overlay paused';
-    this.root.innerHTML = `<div class="panel modal"><h2>PAUSED${duo ? `<small>${byMate ? `by ${P.mate.name}` : `${P.mate.name} is waiting`}</small>` : ''}</h2>
+    this.root.innerHTML = `<div class="panel modal"><h2>PAUSED${duo ? `<small>${byMate ? `by ${P.mate.name}` : `${P.mate.name} is waiting`}</small>` : ''}</h2>${this.askBox()}
       <button class="btn big pri" data-act="resume">RESUME</button>
       ${duo && !P.host ? '<button class="btn big" data-act="pleave">LEAVE PARTY</button>' : '<button class="btn big" data-act="restart">RESTART MISSION</button>\n      <button class="btn big" data-act="quit">RETURN TO BASE</button>'}
       <p class="hint">${this.app.touchOn ? 'Stick: bank, climb, dive, flip and loop · swipe the right side to look around · hold GUN to aim close-up' : 'S climb · W dive · A/D bank · Q/E barrel roll · Shift afterburner · B brake · Space gun · F weapon · R switch · T target · G flares · V look around · C camera'}</p></div>`;

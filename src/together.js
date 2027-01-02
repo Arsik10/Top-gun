@@ -25,11 +25,11 @@ export class Together {
   set callsign(v) { save.s.settings.callsign = String(v).slice(0, 12); save.store(); }
   get mark() { const s = save.s.settings; if (!s.mark) { s.mark = [...crypto.getRandomValues(new Uint8Array(10))].map((v) => v.toString(16).padStart(2, '0')).join(''); save.store(); } return s.mark; } // random; only lets a friend back in
   profile() { const j = save.currentJet(), s = save.jetState(j.id); return { name: this.callsign, jet: j.id, up: s.up, paint: s.paint, emblem: s.emblem, trail: s.trail }; }
-  show() { this.app.ui.party(); }
+  show() { const u = this.app.ui; this.lookAround(this.app.state === 'menu' && u.screen === 'party'); u.party(); }
 
   // ---------- opening and finding a party
   start(host, links) {
-    this.session = new Session({ host, links, profile: this.profile(), who: this.mark, on: (k, v) => this.news(k, v), ask: (name, answer, kind) => { if (kind !== 'nearby') return answer(true); this.request = { name, answer }; this.show(); } }); // with the code you are invited, nearby the host decides
+    this.session = new Session({ host, links, profile: this.profile(), who: this.mark, on: (k, v) => this.news(k, v), ask: (name, answer, kind) => { if (kind !== 'nearby') return answer(true); this.request = { name, answer }; this.show(); this.app.ui.asked(name); } }); // with the code you are invited, nearby the host decides
     this.coop = new Coop(this.session); this.told = JSON.stringify(this.profile()); this.since = now(); this.error = this.hinted = ''; this.request = null; this.net = {};
   }
   hostParty() { this.leave(); this.code = newCode(); this.addresses = []; this.start(true, []); this.openDoors(); this.state = 'hosting'; this.show(); }
@@ -95,7 +95,7 @@ export class Together {
 
   tick() {
     const s = this.session, t = now(), app = this.app; if (this.looking) { const l = phone() ? list(phone().parties()) : [], x = JSON.stringify(l); if (x !== this.nearText) { this.nearText = x; this.near = l; app.ui.nearby(); } }
-    if (!s) return; s.patience = app.state === 'play' ? this.limits.play : this.limits.idle; s.tick(); if (this.session !== s) return;
+    if (!s) return; s.patience = app.state === 'play' && !(this.coop.g && this.coop.waiting) ? this.limits.play : this.limits.idle; s.tick(); if (this.session !== s) return; // waiting: a slow phone may need a while to build the world
     if (this.state === 'joining') {
       if (t - this.since > this.limits.join) return this.fail(this.code ? `No party with the code ${this.code} answers. Check the code, and that both of you are online.` : this.back ? 'The connection did not come back.' : NO_ANSWER);
       if (!this.code && !this.back && this.net.nearby !== 'open' && t - this.since > this.limits.connect) return this.fail(NO_ANSWER); const h = this.hint; if (h !== this.hinted) { this.hinted = h; this.show(); }

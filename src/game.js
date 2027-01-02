@@ -670,8 +670,8 @@ export class Game {
   }
 }
 
-// where the second pilot starts: a little behind and to the right
-function beside(st) { const h = st.heading || 0; return { ...st, x: st.x + Math.cos(h) * 170 - Math.sin(h) * 120, z: st.z + Math.sin(h) * 170 + Math.cos(h) * 120 }; }
+// where the second pilot starts: behind and to the right, close enough to fit beside the first one in a gorge
+export function beside(st) { const h = st.heading || 0; return { ...st, x: st.x + Math.cos(h) * 60 - Math.sin(h) * 160, z: st.z + Math.sin(h) * 60 + Math.cos(h) * 160 }; }
 
 // distance from point c to segment a-b; closest point left in _c
 function segDist(a, b, c) {
