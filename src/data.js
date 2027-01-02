@@ -2,6 +2,7 @@
 // Aircraft follow the layouts of real types under altered names.
 
 import { frameShape } from './airframes.js';
+import { topMach } from './flight.js';
 
 export const GAME_TITLE = 'Pulling Gs';
 
@@ -22,138 +23,141 @@ export function levelFromXp(xp) {
 
 const G = (name, rof, dmg, spread, heat, ammo) => ({ name, rof, dmg, spread, heat, ammo });
 
-// stats: maxSpeed m/s (afterburner), accel m/s^2, turn deg/s, roll deg/s, hp
+// stats describe the fully upgraded aircraft. mach: top speed [at sea level, high up] with afterburner; sc: supercruise Mach high up (0 = cannot);
+// cruise: Mach it settles at; g: load limit; turn, roll: best rates in deg/s; accel: m/s^2; hp before upgrades.
+// Speeds are published figures where there are any. Guesses, because nothing is published: supercruise of the J-20, everything about the F-47,
+// the sea-level speed of the newer types. Turn rates are tuned to play well in the right order.
 export const JETS = [
   {
     id: 'sparrow', name: 'F-5 Tigercat', tier: 1, role: 'Light Fighter', price: 0,
     desc: 'A forgiving trainer turned frontline fighter. Light, cheap and honest.',
-    stats: { maxSpeed: 250, accel: 16, turn: 46, roll: 150, hp: 100 },
+    stats: { mach: [1.02, 1.64], sc: 0, cruise: 0.72, g: 7.3, turn: 25, roll: 280, accel: 17.5, hp: 100 },
     gun: G('20mm Single', 22, 7, 0.006, 0.022, 420), hard: [2, 2], flares: 8,
   },
   {
     id: 'kite', name: 'M-III Mirador', tier: 1, role: 'Light Interceptor', price: 9000,
     desc: 'Classic tailless delta dart. Fast in a straight line, bleeds speed in turns.',
-    stats: { maxSpeed: 285, accel: 18, turn: 39, roll: 135, hp: 90 },
+    stats: { mach: [1.13, 2.2], sc: 0, cruise: 0.76, g: 7.3, turn: 20.5, roll: 240, accel: 20, hp: 90 },
     gun: G('23mm Twin', 28, 6, 0.008, 0.02, 380), hard: [2, 2], flares: 6,
   },
   {
     id: 'kestrel', name: 'F-16 Falconet', tier: 2, role: 'Multirole', price: 28000,
     desc: 'Nimble single-engine multirole. A dogfighter that also hauls ordnance.',
-    stats: { maxSpeed: 300, accel: 20, turn: 52, roll: 170, hp: 120 },
+    stats: { mach: [1.2, 2.05], sc: 0, cruise: 0.78, g: 9, turn: 26, roll: 270, accel: 28, hp: 120 },
     gun: G('20mm Rotary', 50, 5, 0.007, 0.014, 510), hard: [4, 2], flares: 10,
   },
   {
     id: 'javelin', name: 'MiG-21 Fishhook', tier: 2, role: 'Interceptor', price: 32000,
     desc: 'Needle-nosed speed machine built to run down bombers.',
-    stats: { maxSpeed: 350, accel: 24, turn: 40, roll: 140, hp: 115 },
+    stats: { mach: [1.06, 2.05], sc: 0, cruise: 0.78, g: 8.5, turn: 20.5, roll: 200, accel: 23, hp: 115 },
     gun: G('30mm Single', 16, 13, 0.006, 0.035, 220), hard: [4, 2], flares: 8,
   },
   {
     id: 'bulldog', name: 'A-10 Razorback', tier: 2, role: 'Attacker', price: 30000,
     desc: 'Slow, armored and angry. Carries a huge gun and twice the ordnance.',
-    stats: { maxSpeed: 215, accel: 13, turn: 44, roll: 110, hp: 220 },
+    stats: { mach: [0.6, 0.67], sc: 0, cruise: 0.5, g: 6, turn: 22, roll: 130, accel: 13, hp: 220 },
     gun: G('30mm Heavy Rotary', 40, 11, 0.012, 0.016, 900), hard: [2, 6], flares: 14, attacker: true,
   },
   {
     id: 'tempest', name: 'F-14 Tomkat', tier: 3, role: 'Heavy Fighter', price: 85000,
     desc: 'Big twin-engine fleet defender. Long legs, long-range missiles.',
-    stats: { maxSpeed: 345, accel: 23, turn: 50, roll: 150, hp: 160 },
+    stats: { mach: [1.2, 2.34], sc: 0, cruise: 0.8, g: 7.5, turn: 21.5, roll: 160, accel: 24, hp: 160 },
     gun: G('20mm Rotary', 55, 5.5, 0.007, 0.013, 640), hard: [6, 2], flares: 12,
   },
   {
     id: 'fulmar', name: 'MiG-29 Pivot', tier: 3, role: 'Air Superiority', price: 90000,
     desc: 'Agile twin-engine frontline fighter with a vicious 30mm cannon.',
-    stats: { maxSpeed: 330, accel: 24, turn: 58, roll: 180, hp: 140 },
+    stats: { mach: [1.22, 2.25], sc: 0, cruise: 0.8, g: 9, turn: 28, roll: 240, accel: 28, hp: 140 },
     gun: G('30mm Single', 25, 12, 0.006, 0.026, 300), hard: [4, 2], flares: 12,
   },
   {
     id: 'rapier', name: 'JAS-39 Gryphon', tier: 3, role: 'Delta Dogfighter', price: 95000,
     desc: 'Canard delta with a razor-sharp instantaneous turn.',
-    stats: { maxSpeed: 320, accel: 22, turn: 62, roll: 200, hp: 125 },
+    stats: { mach: [1.15, 2], sc: 1.2, cruise: 0.8, g: 9, turn: 30, roll: 280, accel: 25, hp: 125 },
     gun: G('27mm Revolver', 28, 10, 0.005, 0.024, 320), hard: [4, 2], flares: 10,
   },
   {
     id: 'stormbird', name: 'F/A-18 Wasp', tier: 4, role: 'Strike Fighter', price: 210000,
     desc: 'Carrier-bred all-rounder. Excellent at slow speed, carries everything.',
-    stats: { maxSpeed: 340, accel: 25, turn: 60, roll: 190, hp: 165 },
+    stats: { mach: [1.06, 1.8], sc: 0, cruise: 0.8, g: 7.5, turn: 26, roll: 220, accel: 25.5, hp: 165 },
     gun: G('20mm Rotary', 60, 5.5, 0.006, 0.012, 720), hard: [6, 4], flares: 16,
   },
   {
     id: 'cobra', name: 'Su-35 Outflanker', tier: 4, role: 'Supermaneuverable', price: 240000,
     desc: 'Thrust-vectoring brawler. Nothing its size turns tighter.',
-    stats: { maxSpeed: 350, accel: 26, turn: 68, roll: 185, hp: 170 },
+    stats: { mach: [1.13, 2.25], sc: 1.1, cruise: 0.82, g: 9, turn: 31, roll: 240, accel: 29.5, hp: 170 },
     gun: G('30mm Single', 27, 12.5, 0.005, 0.024, 340), hard: [6, 2], flares: 14,
   },
   {
     id: 'cyclone', name: 'EF-2000 Cyclone', tier: 4, role: 'Canard Delta', price: 250000,
     desc: 'Twin-engine canard delta. Blistering climb and supersonic agility.',
-    stats: { maxSpeed: 365, accel: 28, turn: 64, roll: 210, hp: 150 },
+    stats: { mach: [1.25, 2.35], sc: 1.5, cruise: 0.83, g: 9, turn: 30, roll: 250, accel: 30, hp: 150 },
     gun: G('27mm Revolver', 30, 10.5, 0.005, 0.022, 380), hard: [6, 2], flares: 14,
   },
   {
     id: 'wraith', name: 'F-22 Talon', tier: 5, role: 'Stealth Fighter', price: 520000,
     desc: 'Low-observable hunter. Enemies need far longer to lock it.',
-    stats: { maxSpeed: 380, accel: 30, turn: 66, roll: 200, hp: 180 }, stealth: 1.8,
+    stats: { mach: [1.21, 2.25], sc: 1.82, cruise: 0.86, g: 9, turn: 30, roll: 240, accel: 32, hp: 180 }, stealth: 1.8,
     gun: G('20mm Rotary', 62, 6, 0.005, 0.012, 480), hard: [6, 2], flares: 16,
   },
   {
     id: 'spectre', name: 'Su-57 Outlaw', tier: 5, role: 'Stealth Brawler', price: 560000,
     desc: 'Huge, fast and absurdly agile. A knife-fighter in stealth clothing.',
-    stats: { maxSpeed: 375, accel: 31, turn: 72, roll: 210, hp: 185 }, stealth: 1.4,
+    stats: { mach: [1.13, 2], sc: 1.3, cruise: 0.84, g: 9, turn: 32, roll: 240, accel: 31, hp: 185 }, stealth: 1.4,
     gun: G('30mm Single', 30, 13, 0.005, 0.022, 300), hard: [6, 4], flares: 16,
   },
   {
     id: 'seraph', name: 'J-20 Wyvern', tier: 5, role: 'Stealth Interceptor', price: 750000,
     desc: 'Long-range stealth canard delta. The best there is.',
-    stats: { maxSpeed: 400, accel: 33, turn: 70, roll: 220, hp: 200 }, stealth: 1.6,
+    stats: { mach: [1.15, 2], sc: 1.3, cruise: 0.84, g: 9, turn: 28.5, roll: 220, accel: 29.5, hp: 200 }, stealth: 1.6,
     gun: G('25mm Gatling', 65, 7, 0.004, 0.011, 600), hard: [6, 4], flares: 18,
   },
   {
     id: 'spook', name: 'F-4 Spook', tier: 2, role: 'Heavy Fighter', price: 34000,
     desc: 'Big, loud twin-engine brute. Not agile, but fast, tough and heavily armed.',
-    stats: { maxSpeed: 330, accel: 22, turn: 42, roll: 130, hp: 150 },
+    stats: { mach: [1.19, 2.23], sc: 0, cruise: 0.78, g: 8, turn: 20, roll: 170, accel: 22.5, hp: 150 },
     gun: G('20mm Rotary', 50, 5, 0.008, 0.014, 640), hard: [4, 4], flares: 10,
   },
   {
     id: 'aquila', name: 'F-15 Aquila', tier: 3, role: 'Air Superiority', price: 98000,
     desc: 'Huge wing, huge thrust. Climbs like a rocket and carries a full missile load.',
-    stats: { maxSpeed: 355, accel: 26, turn: 55, roll: 165, hp: 155 },
+    stats: { mach: [1.2, 2.5], sc: 0, cruise: 0.8, g: 9, turn: 23, roll: 200, accel: 28, hp: 155 },
     gun: G('20mm Rotary', 55, 5.5, 0.006, 0.013, 940), hard: [6, 2], flares: 12,
   },
   {
     id: 'oasis', name: 'M-2000 Oasis', tier: 3, role: 'Delta Interceptor', price: 88000,
     desc: 'Refined tailless delta. Superb instantaneous turn, quick off the mark.',
-    stats: { maxSpeed: 340, accel: 24, turn: 60, roll: 195, hp: 120 },
+    stats: { mach: [1.2, 2.2], sc: 0, cruise: 0.8, g: 9, turn: 29, roll: 280, accel: 24, hp: 120 },
     gun: G('30mm Twin', 30, 10, 0.006, 0.024, 250), hard: [4, 2], flares: 10,
   },
   {
     id: 'squall', name: 'Raf-M Squall', tier: 4, role: 'Omnirole', price: 230000,
     desc: 'Twin-engine canard delta that does everything well and carries a lot.',
-    stats: { maxSpeed: 350, accel: 26, turn: 65, roll: 205, hp: 155 },
+    stats: { mach: [1.13, 1.8], sc: 1.4, cruise: 0.82, g: 9, turn: 31, roll: 280, accel: 28.5, hp: 155 },
     gun: G('30mm Revolver', 40, 9, 0.005, 0.02, 125), hard: [6, 4], flares: 14,
   },
   {
     id: 'bolt', name: 'F-35 Thunderclap', tier: 4, role: 'Stealth Multirole', price: 260000,
     desc: 'Single-engine stealth strike fighter. Hard to lock, superb sensors.',
-    stats: { maxSpeed: 335, accel: 25, turn: 58, roll: 180, hp: 175 }, stealth: 1.5,
+    stats: { mach: [1.06, 1.6], sc: 0, cruise: 0.81, g: 9, turn: 26, roll: 220, accel: 26, hp: 175 }, stealth: 1.5,
     gun: G('25mm Gatling', 55, 6.5, 0.005, 0.014, 180), hard: [4, 4], flares: 16,
   },
   {
     id: 'gambit', name: 'Su-75 Gambit', tier: 4, role: 'Light Stealth', price: 245000,
     desc: 'Single-engine stealth fighter with a V-tail. Light, quick and sneaky.',
-    stats: { maxSpeed: 355, accel: 27, turn: 63, roll: 200, hp: 150 }, stealth: 1.4,
+    stats: { mach: [1.1, 1.8], sc: 0, cruise: 0.82, g: 8, turn: 27, roll: 240, accel: 27, hp: 150 }, stealth: 1.4,
     gun: G('30mm Single', 27, 12.5, 0.005, 0.024, 150), hard: [6, 2], flares: 14,
   },
   {
     id: 'widow', name: 'YF-23 Grey Widow', tier: 5, role: 'Stealth Prototype', price: 640000,
     desc: 'The prototype that lost the contest but not the argument. Fastest stealth jet in the hangar.',
-    stats: { maxSpeed: 405, accel: 32, turn: 64, roll: 195, hp: 180 }, stealth: 1.9,
+    stats: { mach: [1.2, 2.2], sc: 1.6, cruise: 0.86, g: 9, turn: 27.5, roll: 220, accel: 32, hp: 180 }, stealth: 1.9,
     gun: G('20mm Rotary', 62, 6, 0.005, 0.012, 500), hard: [6, 2], flares: 16,
   },
   {
     id: 'phantasm', name: 'F-47 Phantasm', tier: 5, role: 'Sixth Generation', price: 900000,
     desc: 'Tailless sixth-generation air-dominance fighter. Nearly invisible and unmatched.',
-    stats: { maxSpeed: 410, accel: 34, turn: 71, roll: 225, hp: 210 }, stealth: 2.1,
+    stats: { mach: [1.2, 2.3], sc: 1.7, cruise: 0.88, g: 9.5, turn: 30, roll: 230, accel: 34, hp: 210 }, stealth: 2.1,
     gun: G('25mm Gatling', 66, 7, 0.004, 0.011, 600), hard: [6, 4], flares: 18,
   },
 ];
@@ -173,17 +177,23 @@ export function upgradeCost(jet, level) {
   return Math.round(1200 * jet.tier * jet.tier * (level + 1) * 0.9);
 }
 
+// flight limits at engine level e and airframe level a: level 5 is the real aircraft, a stock jet has five sixths of it
+function limits(s, e, a) {
+  const ke = (1 + 0.04 * e) / 1.2, ka = (1 + 0.04 * a) / 1.2, turn = (s.turn * Math.PI) / 180, mach = [s.mach[0] * ke, s.mach[1] * ke], corner = (s.g * 9.81) / turn;
+  return {
+    mach, sc: e >= 5 ? s.sc : 0, cruise: Math.min(s.cruise, mach[0] * 0.92), accel: s.accel * ke, turn: turn * ka, roll: (s.roll * ka * Math.PI) / 180, gmax: s.g * ka,
+    corner, // the speed it turns best at, m/s
+    stall: corner * 0.4, fuel: 9 + 2.2 * e, // seconds of afterburner
+    maxSpeed: mach[0] * 340.3,
+  };
+}
+
 export function computeStats(jet, up = {}) {
   const e = up.engine || 0, a = up.airframe || 0, ar = up.armor || 0, av = up.avionics || 0, g = up.gun || 0;
   const s = jet.stats;
   return {
-    maxSpeed: s.maxSpeed * (1 + 0.04 * e),
-    accel: s.accel * (1 + 0.04 * e),
-    turn: (s.turn * (1 + 0.04 * a) * Math.PI) / 180,
-    roll: (s.roll * (1 + 0.04 * a) * Math.PI) / 180,
+    ...limits(s, e, a),
     hp: Math.round(s.hp * 1.6 * (1 + 0.08 * ar)),
-    corner: s.maxSpeed * 0.5,
-    stall: Math.max(45, s.maxSpeed * 0.2),
     lockTime: 1 - 0.07 * av,
     lockRange: 1 + 0.05 * av,
     gunDmg: 1 + 0.06 * g,
@@ -196,8 +206,8 @@ export function computeStats(jet, up = {}) {
 export function statBars(jet, up) {
   const s = computeStats(jet, up);
   return {
-    Speed: Math.min(1, (s.maxSpeed - 180) / 260),
-    Agility: Math.min(1, ((s.turn * 180) / Math.PI - 30) / 58),
+    Speed: Math.max(0.04, Math.min(1, (topMach(s, 11000) - 0.4) / 2.1)),
+    Agility: Math.max(0.04, Math.min(1, ((s.turn * 180) / Math.PI - 12) / 20)),
     Firepower: Math.min(1, (jet.gun.rof * jet.gun.dmg * s.gunDmg) / 520 * 0.6 + (jet.hard[0] + jet.hard[1]) / 10 * 0.4),
     Armor: Math.min(1, s.hp / 480),
   };

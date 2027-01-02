@@ -8,7 +8,8 @@
     "dev": "esbuild src/main.js --bundle --format=iife --target=es2019 --outfile=www/game.js --sourcemap --watch",
     "start": "node tools/serve.js",
     "apk": "npm run build && bash android/build-apk.sh",
-    "models": "node tools/pack-models.js"
+    "models": "node tools/pack-models.js",
+    "test": "node --no-warnings --test tests/*.test.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.24.0",
