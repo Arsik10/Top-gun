@@ -72,16 +72,19 @@ function skinMaterial(id, colors, pat, hi) {
   patchAtmos(m, 'skin2' + lvl + phys + gloss); skins.set(key, m);
   return m;
 }
+// canopy glass: clear when you look straight through it, a mirror of the sky toward its edges and in the sun
+const shiny = (o) => { const m = new THREE.MeshStandardMaterial({ transparent: true, depthWrite: false, roughness: 0.05, metalness: 0.95, envMapIntensity: 1.7, ...o }); m.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', '{ float fr_=pow(1.0-abs(dot(normal,normalize(vViewPosition))),2.6), sp_=max(max(outgoingLight.r,outgoingLight.g),outgoingLight.b); diffuseColor.a=clamp(diffuseColor.a+fr_*0.62+smoothstep(0.75,2.0,sp_)*0.5,0.0,0.95); }\n#include <opaque_fragment>'); }; return m; };
 const lazy = {}; const once = (k, f) => lazy[k] || (lazy[k] = f());
 const partMat = (k) => once('p' + k, () => patchAtmos({
   metal: () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.75, side: THREE.DoubleSide }),
   dark: () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0.1, side: THREE.DoubleSide, envMapIntensity: 0.35 }),
   store: () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.15, side: THREE.DoubleSide }),
   cock: () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0.05, side: THREE.DoubleSide }),
+  visor: () => new THREE.MeshStandardMaterial({ color: 0x6b3a08, roughness: 0.08, metalness: 0.85, envMapIntensity: 1.6, side: THREE.DoubleSide }),
   glassb: () => new THREE.MeshStandardMaterial({ color: 0x10161c, roughness: 0.05, metalness: 0.9 }),
-  glassGold: () => new THREE.MeshStandardMaterial({ color: 0x8a6420, roughness: 0.04, metalness: 0.95, envMapIntensity: 1.5, transparent: true, opacity: 0.6, depthWrite: false }),
-  glass: () => new THREE.MeshStandardMaterial({ color: 0x49565f, roughness: 0.04, metalness: 0.95, envMapIntensity: 1.5, transparent: true, opacity: 0.5, depthWrite: false }),
-  glassFar: () => new THREE.MeshStandardMaterial({ color: 0x1c242b, roughness: 0.07, metalness: 0.9, envMapIntensity: 1.2 }),
+  glassGold: () => shiny({ color: 0xa87a2c, opacity: 0.30 }),
+  glass: () => shiny({ color: 0x7d8d98, opacity: 0.17 }),
+  glassFar: () => (gfx.q >= 1 ? shiny({ color: 0x5d6c77, opacity: 0.36 }) : new THREE.MeshStandardMaterial({ color: 0x2c3740, roughness: 0.06, metalness: 0.92, envMapIntensity: 1.3 })),
 }[k](), k));
 const glowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.9, 0.62, 0.2), side: THREE.DoubleSide, fog: false });
 const lampMat = new THREE.MeshBasicMaterial({ vertexColors: true, fog: false });
@@ -204,7 +207,7 @@ export function buildJet(jet, look = {}) {
   if (real) { group.add(real.object); group.userData.real = true; }
   else {
     const skin = skinMaterial(id, colors, pat, hi), matOf = (k) => (k === 'skin' ? skin : k === 'glow' ? (hi ? glowLive : glowMat) : partMat(k));
-    for (const k of ['skin', 'metal', 'dark', 'store', 'cock', 'glassb', 'glow']) if (G[k]) put(G[k], matOf(k));
+    for (const k of ['skin', 'metal', 'dark', 'store', 'cock', 'visor', 'glassb', 'glow']) if (G[k]) put(G[k], matOf(k));
     if (G.glass) { const o = put(G.glass, partMat(hi && !F.a.big ? (F.a.gold ? 'glassGold' : 'glass') : 'glassFar')); if (hi && !F.a.big) o.renderOrder = 1; }
     if (F.swing) { const { px, ps } = F.a.swing; rig.swing = [['swR', 1], ['swL', -1]].map(([n, sg], i) => { const o = mount(n, [sg * px, 0, ps - h2]); put(F.swing[i], skin, n); return o; }); }
     for (const p of F.parts) { const o = mount(p.name, p.at, p.parent || ''), ms = p.geo.map(([k, g]) => put(g, matOf(k), p.name)); if (p.tvc) rig.tvc = p.tvc; rig.parts.push({ o, axis: new THREE.Vector3(...p.axis), job: p.job, side: p.side, tvc: p.tvc, vtail: p.vtail, d: 0, e: 0, morph: ms.filter((m) => m.morphTargetInfluences) }); }

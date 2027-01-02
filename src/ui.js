@@ -276,6 +276,7 @@ export class UI {
       ${ch('sens', 'Stick sensitivity', 'Touch stick and mouse response.', [[0.7, 'Low'], [1, 'Normal'], [1.3, 'High']])}
       ${ch('touch', 'Touch controls', 'On-screen stick and buttons.', [['auto', 'Auto'], ['on', 'On'], ['off', 'Off']])}
       ${ch('fps', 'Frame rate', '30 keeps the device cool and saves battery. 60 is smoother but runs hotter.', [[30, '30 fps'], [45, '45 fps'], [60, '60 fps']])}
+      ${ch('view', 'View', 'From behind the jet or out of the cockpit. In flight the eye next to the radar (C on PC) switches.', [['chase', 'Behind the jet'], ['cockpit', 'Cockpit']])}
       ${ch('quality', 'Graphics', 'High adds volumetric clouds, god rays, reflections and motion blur. Low is the coolest-running option on phones.', [[2, 'High'], [1, 'Medium'], [0, 'Low']])}
       <div class="set fx"><div><b>Effects</b><span>The Graphics level picks a set. Switch any of them yourself; ground and paint effects apply from the next mission. Fewer effects run cooler.</span></div>
         <div class="fxs">${EFFECTS.map((e) => `<button class="chip ${resolveFx(s)[e.id] ? 'sel' : ''}" data-act="fx:${e.id}" title="${e.desc}">${e.name}</button>`).join('')}${s.fx && Object.keys(s.fx).length ? '<button class="chip" data-act="fx:reset">↺ Reset</button>' : ''}</div></div>

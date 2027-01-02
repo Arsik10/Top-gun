@@ -201,7 +201,7 @@ export class HUD {
       // heading
       const hd = ((Math.atan2(p.fwd.x, -p.fwd.z) * 180) / Math.PI + 360) % 360;
       font(12, true); c.fillStyle = HUDC; c.textAlign = 'center';
-      c.fillText(`HDG ${String(Math.round(hd) % 360).padStart(3, '0')}°`, W - 86 * u, 184 * u);
+      if (!g.inside) c.fillText(`HDG ${String(Math.round(hd) % 360).padStart(3, '0')}°`, W - 86 * u, 184 * u);
 
       // ---- warnings
       const warns = [];
@@ -218,6 +218,8 @@ export class HUD {
         c.fillStyle = col; c.fillText(t, W / 2, y);
       }
 
+      if (g.inside) this.strip(c, g, u, font, hpF, blink);
+      else {
       // ---- bottom centre: status
       const pw = Math.min(380 * u, W * (touch ? 0.3 : 0.4)), px = (touch ? W * 0.42 : W / 2) - pw / 2, py = H - 74 * u;
       c.fillStyle = 'rgba(6,14,20,0.55)'; c.fillRect(px - 10 * u, py - 10 * u, pw + 20 * u, 78 * u);
@@ -260,6 +262,7 @@ export class HUD {
       }
       // ---- radar (top right)
       this.radar(c, g, W - 86 * u - (touch ? 0 : 0), 96 * u, 68 * u, u, tgt);
+      }
     }
 
     // ---- co-op: shot down, waiting to come back
@@ -313,6 +316,14 @@ export class HUD {
     }
   }
 
+  // in the cockpit: hull, afterburner, gun and weapon in a narrow column under the pause button, everything else is on the instruments
+  strip(c, g, u, font, hpF, blink) {
+    const p = g.player, w = 132 * u, x = this.W - w - 14 * u, y0 = 58 * u, row = 17 * u, bars = [['HULL', hpF, hpF > 0.5 ? GRN : hpF > 0.25 ? YEL : RED], ...(g.boostMode ? [[g.boostLock ? 'A/B WAIT' : 'A/B', g.boost, g.boostLock ? RED : '#ffb229']] : []), [p.gun.over ? 'GUN HOT' : 'GUN', p.gun.heat, p.gun.over ? RED : p.gun.heat > 0.7 ? YEL : '#e8fff2']];
+    c.fillStyle = 'rgba(6,14,20,0.45)'; c.fillRect(x - 8 * u, y0 - 12 * u, w + 16 * u, row * (bars.length + p.slots.length + 1) + 12 * u); let y = y0;
+    for (const [t, v, col] of bars) { font(10, true); c.textAlign = 'left'; c.fillStyle = col; if (!(t === 'HULL' && hpF < 0.25 && blink)) c.fillText(t, x, y); c.fillStyle = 'rgba(255,255,255,0.14)'; c.fillRect(x + w * 0.44, y - 3 * u, w * 0.56, 6 * u); c.fillStyle = col; c.fillRect(x + w * 0.44, y - 3 * u, w * 0.56 * clamp(v, 0, 1), 6 * u); y += row; }
+    p.slots.forEach((s, i) => { const on = i === p.slot; font(on ? 13 : 11, true); c.textAlign = 'left'; c.fillStyle = s.count > 0 ? (on ? HUDC : 'rgba(220,240,230,0.55)') : 'rgba(255,90,74,0.8)'; c.fillText(`${on ? '▸ ' : ''}${s.def.short}`, x, y); c.textAlign = 'right'; c.fillText(g.cheats.ammo ? '∞' : String(s.count), x + w, y); y += row; });
+    font(11, true); c.textAlign = 'left'; c.fillStyle = p.flares > 0 ? '#e8fff2' : RED; c.fillText('FLARES', x, y); c.textAlign = 'right'; c.fillText(g.cheats.ammo ? '∞' : String(p.flares), x + w, y);
+  }
   bracket(c, x, y, s) {
     const k = s * 0.45;
     c.beginPath();

@@ -200,7 +200,7 @@ export class Aircraft {
     if (rig.parts.length) {
       const P = this.pose, pull = Math.abs(P.p), slow = clamp((s.corner * 0.85 - this.speed) / (s.corner * 0.45), 0, 1);
       this.lift += (P.p * (inp.gun ? 0.3 : 1) - this.lift) * Math.min(1, dt * 5);
-      const slowF = s.corner / this.speed; this.mesh.quaternion.multiply(_q.setFromAxisAngle(X, this.lift * (rig.tvc ? 0.19 : 0.15) * clamp(slowF * slowF, 0.3, 1))); // angle of attack: the nose leads the flight path, most of all when slow
+      const slowF = s.corner / this.speed; if (!this.isPlayer || !g.inside) this.mesh.quaternion.multiply(_q.setFromAxisAngle(X, this.lift * (rig.tvc ? 0.19 : 0.15) * clamp(slowF * slowF, 0.3, 1))); // angle of attack: the nose leads the flight path, most of all when slow
       POSE.p = P.p; POSE.r = P.r; POSE.y = P.y; POSE.brake = inp.brake ? 1 : 0; POSE.open = this.ab ? 1 : 0.1;
       POSE.flap = Math.max(slow, this.speed < s.corner * 1.25 ? pull * 0.45 : 0); // full flap when slow, manoeuvre flap in a turning fight
       poseJet(this.mesh, POSE, dt);

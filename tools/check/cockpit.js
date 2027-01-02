@@ -1,0 +1,18 @@
+// the view from the pilot's seat: switching, remembering, looking around, firing, being shot down. node cockpit.js <quality> [jet]
+const { open, N } = require('./lib'); const q = +(process.argv[2] || 1), jet = process.argv[3] || 'aquila';
+(async () => {
+  const ok = (c, t) => console.log((c ? 'ok   ' : 'FAIL ') + t), { b, p, errs } = await open({ q, w: 640, h: 320, touch: true });
+  await p.evaluate(([N, jet]) => {
+    const { CAMPAIGN, save } = __dbg; save.s.current = jet; app.startMission(CAMPAIGN[1]); app.state0 = app.state; const g = app.game; window.run = (s, c = {}) => { for (let i = 0; i < s * 30; i++) g.update(1 / 30, { ...N, throttle: 0.8, ...(typeof c === 'function' ? c(i) : c) }); app.draw(g.scene, g.camera, g, 1 / 30); app.hud.draw(g, 0.03, true); };
+    window.see = () => { const P = g.player, e = P.pos.clone().sub(g.camera.position); return { inside: g.inside, shown: !!(g.cockpit && g.cockpit.group.visible), d: +e.length().toFixed(1), fov: +g.camera.fov.toFixed(1), yaw: +g.look.yaw.toFixed(2), mesh: P.mesh.visible, saved: JSON.parse(localStorage.getItem('skytalon_save_v1')).settings.view, nan: !Number.isFinite(g.camera.position.x + g.camera.quaternion.w) }; }; app.frame0 = app.frame; app.frame = () => {}; for (const a of g.aircraft) if (a.ai) { a.ai.update = () => {}; a.input.gun = false; } run(0.5);
+  }, [N, jet]);
+  const see = () => p.evaluate(() => see()), run = (s, c) => p.evaluate(([s, c]) => run(s, c), [s, c]);
+  let s = await see(); ok(!s.inside && !s.shown && s.d > 8 && s.saved !== 'cockpit', `starts behind the jet (${s.d} m away)`);
+  await p.evaluate(() => { app.input.active = true; }); await p.tap('#viewBtn'); const cam = await p.evaluate(() => app.input.read(1 / 30, __dbg.save.s.settings).cam); ok(cam, 'the eye button is read'); await run(0.3, { cam: false }); await p.evaluate(() => { app.game.update(1 / 30, { pitch: 0, roll: 0, yaw: 0, throttle: 0.8, cam: true }); }); await run(0.3); s = await see(); ok(s.inside && s.shown && s.mesh && s.saved === 'cockpit', `in the cockpit, ${s.d} m from the middle of the jet, remembered`); const wide = s.fov;
+  await p.evaluate(() => { const g = app.game; g.look.hold = 1; }); await run(1, { looking: true, lookX: 0.2, lookY: 0 }); s = await see(); ok(s.yaw > 2.2 && s.yaw < 2.4, `looks over the shoulder, no further: ${Math.round(s.yaw * 57.3)} degrees`); await run(2.5); s = await see(); ok(Math.abs(s.yaw) < 0.02, 'and forward again');
+  await run(1, { gun: true }); s = await see(); ok(s.fov < wide * 0.72, `firing: closer view, ${wide} to ${s.fov} degrees`); await run(3, { pitch: 1, roll: 0.6 }); s = await see(); ok(s.inside && !s.nan, 'hard turn');
+  const t = await p.evaluate(() => { const g = app.game, c = g.cockpit; let n = 0; const f = c.tex; const v0 = f.version; run(1); return f.version - v0; }); ok(t >= 4 && t <= 11, `instruments redrawn ${t} times a second`);
+  await p.evaluate(() => { const g = app.game; g.player.hp = 1; g.player.kill(null, true); }); await run(0.6); s = await see(); ok(!s.inside && !s.shown && !s.nan && s.d > 6, `shot down: the view goes outside (${s.d} m)`);
+  await p.evaluate(() => { app.frame = app.frame0; app.startMission(__dbg.CAMPAIGN[2]); app.frame = () => {}; const g = app.game; g.update(1 / 30, { pitch: 0, roll: 0, yaw: 0, throttle: 0.8 }); app.draw(g.scene, g.camera, g, 1 / 30); }); ok(await p.evaluate(() => app.game.inside && app.game.cockpit.group.visible), 'the next mission starts in the cockpit');
+  ok(!errs.length, 'no errors ' + errs.slice(0, 2).join(' | ').slice(0, 700)); await b.close(); process.exit(0);
+})().catch((e) => { console.log('FAIL', e.stack.slice(0, 600)); process.exit(1); });

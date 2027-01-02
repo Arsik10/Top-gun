@@ -15,6 +15,8 @@ and `npm run build` first. `npm test` covers the rules that need no browser.
 | `crater.js agm` / `bomb`, `roof.js`, `gorge.js`, `strikers.js` | the volcano mission from both sides |
 | `map.js - <quality>`, `warn.js`, `review.js` | terrain seam and collisions, PULL UP, odds and ends |
 | `frames.js <quality>` | frame cost next to an older build: `OLD=/path/to/old/www` |
+| `cockpit.js <quality> [jet]` | the view from the pilot's seat: switching, looking around, firing, being shot down (`VIEW=cockpit` in front of any other check runs it from the seat) |
+| `look.lab.js`, `parts.js`, `safari.js` | pictures of any place, time and sky; what each part of the picture costs; the game in Safari's engine |
 | `shot.js`, `wide.js` | pictures |
 
 Two players (two browsers joined through a small test server, or through the phone's own hub run on this computer; the latter needs a JDK):

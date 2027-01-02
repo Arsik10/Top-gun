@@ -127,6 +127,22 @@ function store(B, kind, x, y, s, hi) { // y = attachment height
   if (!tip) B.box('store', x - 0.05, x + 0.05, py + r * 0.8, y + 0.06, s - (kind === 'tank' ? 1.1 : 0.7), s + (kind === 'tank' ? 1.2 : 0.8), [0.6, 0.63, 0.66]);
 }
 
+// Seat, pilot and instrument hood at distance s behind the nose. Close up with visor, mask, hose, harness and arms; from afar a helmet, shoulders and a headrest.
+function crew(B, s, cf, hi, k) {
+  const q = cf(s), y0 = q[1], h = q[3], X = Math.min(1, q[2] / 0.42), HEL = [0.74, 0.76, 0.75], AMB = [0.72, 0.33, 0.04], SUIT = [0.085, 0.115, 0.17], VEST = [0.10, 0.12, 0.075], DK = [0.025, 0.027, 0.03], y = y0 + h * 0.60;
+  const ell = (g, cx, cy, cs, rx, ry, rs, col, a0 = 0, a1 = Math.PI * 2, e0 = -Math.PI / 2, e1 = Math.PI / 2, n = hi ? 12 : 7, m = hi ? 9 : 5) => B.grid(g, n, m, (i, j) => { const a = a0 + ((a1 - a0) * i) / n, e = e0 + ((e1 - e0) * j) / m; return [cx + Math.sin(a) * Math.cos(e) * rx, cy + Math.sin(e) * ry, cs - Math.cos(a) * Math.cos(e) * rs]; }, null, typeof col === 'function' ? col : () => col);
+  const limb = (P, r, col, seg = 7) => B.grid('cock', P.length - 1, seg, (i, j) => { const A = P[Math.max(0, i - 1)], C = P[Math.min(P.length - 1, i + 1)], d = [C[0] - A[0], C[1] - A[1], C[2] - A[2]], l = Math.hypot(...d), t = d.map((v) => v / l), u = Math.abs(t[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0], b = [t[1] * u[2] - t[2] * u[1], t[2] * u[0] - t[0] * u[2], t[0] * u[1] - t[1] * u[0]], bl = Math.hypot(...b), v = b.map((w) => w / bl), c = [t[1] * v[2] - t[2] * v[1], t[2] * v[0] - t[0] * v[2], t[0] * v[1] - t[1] * v[0]], a = (j / seg) * Math.PI * 2; return [0, 1, 2].map((w) => P[i][w] + (v[w] * Math.cos(a) + c[w] * Math.sin(a)) * r[i]); }, null, () => col);
+  ell('cock', 0, y, s - 0.02, 0.135, 0.15, 0.158, (i, j) => (hi && (i === 0 || i === 12 || i === 6) && j > 4 ? AMB : HEL)); // helmet, amber stripe over the crown
+  ell('visor', 0, y + 0.005, s - 0.03, 0.143, 0.15, 0.166, [1, 1, 1], -1.15, 1.15, -0.32, 0.62, hi ? 8 : 4, hi ? 4 : 2);
+  ell('cock', 0, y - 0.30, s + 0.05, 0.215 * X, 0.19, 0.13, VEST); B.box('cock', -0.105, 0.105, y - 0.10, y + 0.13, s + 0.16, s + 0.25, [0.09, 0.10, 0.10]); B.box('cock', -0.19 * X, 0.19 * X, y0 - 0.1, y - 0.12, s + 0.17, s + 0.30, [0.07, 0.08, 0.075]);
+  if (hi) {
+    ell('cock', 0, y - 0.075, s - 0.145, 0.052, 0.058, 0.058, DK); limb([[0.01, y - 0.11, s - 0.17], [0.05, y - 0.19, s - 0.15], [0.09, y - 0.30, s - 0.08]], [0.016, 0.016, 0.016], [0.06, 0.06, 0.055], 6);
+    for (const g of [1, -1]) { limb([[g * 0.17 * X, y - 0.22, s + 0.05], [g * 0.235 * X, y - 0.34, s - 0.02], [g * 0.23 * X, y - 0.44, s - 0.20]], [0.066, 0.06, 0.05], SUIT); B.box('cock', g * 0.075 - 0.02, g * 0.075 + 0.02, y - 0.38, y - 0.15, s - 0.095, s - 0.06, [0.16, 0.17, 0.10]); B.box('cock', g * 0.075 - 0.016, g * 0.075 + 0.016, y - 0.26, y - 0.235, s - 0.105, s - 0.09, AMB); B.box('cock', g * 0.06 - 0.025, g * 0.06 + 0.025, y + 0.13, y + 0.155, s + 0.18, s + 0.215, AMB); } // arms, harness with buckles, ejection handles
+  } else B.box('cock', -0.22 * X, 0.22 * X, y - 0.36, y - 0.20, s - 0.06, s + 0.14, SUIT);
+  const f = cf(s - 0.62), w = Math.min(q[2] * 0.78, f[2] * 0.95), top = Math.min(y0 + h * 0.34, f[1] + f[3] * 0.62); B.grid('cock', hi ? 8 : 4, 2, (i, j) => { const u = (i / (hi ? 8 : 4)) * 2 - 1; return [u * w, top - 0.05 * u * u * u * u - (j === 2 ? 0.16 : 0) - (j === 0 ? 0.07 : 0), s - 0.52 - (j === 0 ? 0.42 : 0)]; }, null, () => [0.022, 0.024, 0.027]); // hood over the instruments
+  if (hi && !k) { const g0 = [0.05, 0.055, 0.06]; for (const g of [1, -1]) limb([[g * 0.085, top - 0.01, s - 0.62], [g * 0.085, top + 0.13, s - 0.70]], [0.007, 0.006], g0, 5); limb([[-0.085, top + 0.13, s - 0.70], [0.085, top + 0.13, s - 0.70]], [0.005, 0.005], g0, 5); } // sight frame
+}
+
 const CACHE = {};
 export function airframe(id, hi) {
   const key = id + (hi ? 'H' : 'L'); if (CACHE[key]) return CACHE[key];
@@ -190,13 +206,8 @@ export function airframe(id, hi) {
   for (const b of a.bows || []) B.grid('metal', 1, 14, (i, j) => { const s = b + i * (big ? 0.12 : 0.075), q = cf(s), t = lerp(-Math.PI / 2, Math.PI / 2, j / 14), p = ringPoint([q[0], q[1], q[2] * 1.02, q[3] * 1.02, q[4], 2, 2], t); return [p[0], p[1], s - (big ? 0 : 0.10) * Math.sin(Math.abs(t))]; }, null, () => [0.17, 0.18, 0.2]);
   if (!big) for (const sg of [1, -1]) B.grid('metal', 14, 1, (i, j) => { const s = lerp(c0 + 0.08, c1 - 0.25, i / 14), q = cf(s); return [sg * (q[2] * (1.03 - j * 0.03)), q[1] + (j ? 0.055 : -0.05), s]; }, null, () => [0.2, 0.21, 0.23]); // canopy sill
   if (!big) {
-    B.grid('dark', 12, 4, (i, j) => { const s = lerp(c0 + 0.15, c1 - 0.3, i / 12), q = cf(s); return [(j / 2 - 1) * q[2] * 0.94, q[1] + 0.03 + 0.02 * q[3], s]; }, null, () => [0.03, 0.032, 0.035]); // cockpit floor
-    if (hi) for (let k = 0; k < (a.seats || (id === 'spook' ? 2 : 1)); k++) { // seat, pilot, instrument hood
-      const len = c1 - c0, s = c0 + (id === 'tempest' || id === 'spook' ? 1.35 + k * 1.45 : len * 0.42), q = cf(s), y = q[1], h = q[3];
-      B.box('cock', -0.2, 0.2, y - 0.1, y + h * 0.62, s + 0.2, s + 0.36, [0.1, 0.11, 0.1]); B.box('cock', -0.13, 0.13, y + h * 0.5, y + h * 0.82, s + 0.14, s + 0.32, [0.16, 0.16, 0.12]);
-      B.tube('cock', [[s - 0.2, 0.02], [s - 0.16, 0.09], [s - 0.08, 0.13], [s, 0.14], [s + 0.09, 0.11], [s + 0.13, 0.02]], 0, y + h * 0.58, 12, (i) => (i < 3 ? [0.03, 0.03, 0.04] : [0.82, 0.83, 0.8]), 1, 1.12); // helmet with dark visor
-      B.box('cock', -0.21, 0.21, y - 0.12, y + h * 0.34, s - 0.08, s + 0.2, [0.24, 0.27, 0.17]); B.box('cock', -q[2] * 0.72, q[2] * 0.72, y - 0.05, y + h * 0.3, s - 0.86, s - 0.5, [0.05, 0.05, 0.055]);
-    }
+    B.grid('dark', 12, 4, (i, j) => { const s = lerp(c0 + 0.12, c1 - 0.25, i / 12), q = cf(s), b = bf(s), y = Math.max(q[1] + 0.03 + 0.02 * q[3], b[1] + b[3] + 0.015), k = Math.min(0.97, Math.max(0, (y - q[1]) / q[3])); return [(j / 2 - 1) * q[2] * 0.95 * Math.sqrt(1 - k * k), y, s]; }, null, () => [0.03, 0.032, 0.035]); // cockpit floor
+    const n = a.seats || (id === 'spook' ? 2 : 1), len = c1 - c0; for (let k = 0; k < n; k++) crew(B, c0 + (id === 'tempest' || id === 'spook' ? 1.35 + k * 1.45 : len * 0.42), cf, hi, k);
   }
   // --- small parts
   const nq = bf(0.0);

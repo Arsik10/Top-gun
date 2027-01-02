@@ -34,8 +34,9 @@ export function bakeField(renderer) {
 }
 let shape = null, peak = null, map = null, key = '';
 export function bakeDeck(renderer, sun, thick) {
-  const mk = () => new THREE.WebGLRenderTarget(1024, 1024, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping });
-  if (!shape) { shape = mk(); const m = fsMaterial('precision highp float;\n' + SHAPE, { uSeed: { value: 3 } }); blit(renderer, m, shape); m.dispose(); map = mk(); const half = mk(); peak = mk(); for (const [v, from, to] of [[0, shape, half], [1, half, peak]]) { const f = fsMaterial('precision highp float;\n' + MAXF(v), { tH: { value: from.texture } }); blit(renderer, f, to); f.dispose(); } half.dispose(); }
+  const mk = (fine) => new THREE.WebGLRenderTarget(1024, 1024, { type: fine ? THREE.HalfFloatType : THREE.UnsignedByteType, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping });
+  if (!shape) { shape = mk(true); // 256 steps of height would leave contour lines in the light
+    const m = fsMaterial('precision highp float;\n' + SHAPE, { uSeed: { value: 3 } }); blit(renderer, m, shape); m.dispose(); map = mk(gfx.q >= 2); const half = mk(); peak = mk(); for (const [v, from, to] of [[0, shape, half], [1, half, peak]]) { const f = fsMaterial('precision highp float;\n' + MAXF(v), { tH: { value: from.texture } }); blit(renderer, f, to); f.dispose(); } half.dispose(); }
   const k = [...sun.toArray().map((v) => v.toFixed(3)), thick].join(); if (k !== key) { key = k; const m = fsMaterial('precision highp float;\n' + LIGHT, { tH: { value: shape.texture }, tX: { value: peak.texture }, uS: { value: sun }, uT: { value: thick }, uP: { value: DECK } }); blit(renderer, m, map); m.dispose(); }
   return map.texture;
 }
@@ -76,17 +77,20 @@ void main(){
   if(o.y>uCloudY.y&&d.y<0.0){ float fl=0.88*smoothstep(7000.0,24000.0,t); t=(y0+H*mix(1.0,0.68,fl)-o.y)/dy; }
 #endif
   o0=o1=vec4(0.0); if(te<=t) return; px=length(fwidth(d))*${(0.45 * 1024 / DECK).toFixed(5)}/sqrt(abs(d.y)+0.03);
-  float A=0.0, tHit=-1.0, tp=t, flat_=max(length(d.xz),0.05), mu=max(dot(d,uSunDir),0.0), g=1.0-uHaze.z; vec3 C=vec3(0.0), edge=uSunCol*(pow(mu,6.0)*1.1+pow(mu,40.0)*2.4)*g; bool in_=false, last=false; float side=0.0; int seen=0;
+  float A=0.0, tHit=-1.0, tp=t, flat_=max(length(d.xz),0.05), mu=max(dot(d,uSunDir),0.0), g=1.0-uHaze.z; vec3 C=vec3(0.0), edge=uSunCol*(pow(mu,6.0)*1.1+pow(mu,40.0)*2.4)*g; bool in_=false, last=false, fresh=false; float fp=-1.0, rim=0.0; float side=0.0, wall=0.0, bulge=0.5; int seen=0;
   // the last look is at the underside, so thin cloud is never stepped over
   for(int i=0;i<STEPS;i++){
     if(t>te){ if(in_||last) break; last=true; t=te-0.5; } if(A>0.97) break;
-    vec3 p=o+d*t; vec4 m=look(p,t); float skin=14.0+t*0.0035;
-    if(m.r<=-skin){ in_=false; tp=t; t+=m.a>5e5?430.0+t*0.035:m.a>0.0?max(min(${(REACH * 0.92).toFixed(1)}/flat_,d.y<0.0?m.a/-d.y+6.0:1e5),14.0+t*STEPK):max((-m.r-skin)*0.62/max(abs(d.y)*0.75+0.30,0.35),14.0+t*STEPK); continue; }
-    if(!in_){ in_=true; float lo=tp, hi=t; for(int k=0;k<FIND;k++){ float q=0.5*(lo+hi); if(look(o+d*q,q).r>-skin) hi=q; else lo=q; } if(hi<t-1.0){ t=hi; continue; } } // find the exact rim, so that no grain is left
+    vec3 p=o+d*t; vec4 m=look(p,t); float skin=14.0+t*0.0035, f=m.r+skin;
+    if(f<=0.0&&!fresh){ in_=false; tp=t; fp=f; t+=m.a>5e5?430.0+t*0.035:m.a>0.0?max(min(${(REACH * 0.92).toFixed(1)}/flat_,d.y<0.0?m.a/-d.y+6.0:1e5),14.0+t*STEPK):max((-m.r-skin)*0.62/max(abs(d.y)*0.75+0.30,0.35),14.0+t*STEPK); continue; }
+    fresh=false; // find the exact rim: halve the last step a few times, then straight to the crossing. Any rest would show as contour lines
+    if(!in_){ in_=true; float lo=tp, hi=t, a0=fp, a1=f; for(int k=0;k<FIND;k++){ float q=0.5*(lo+hi), v=look(o+d*q,q).r+skin; if(v>0.0){ hi=q; a1=v; } else { lo=q; a0=v; } } rim=mix(lo,hi,clamp(a0/min(a0-a1,-0.001),0.0,1.0)); hi=rim+THICK*0.3; if(hi<t-1.0){ t=hi; fresh=true; continue; } }
     float dz=max(m.r,0.0), h=clamp((p.y-y0)/H,0.0,1.0), s=clamp((m.r+skin)/(skin+30.0+t*0.004),0.0,1.0); s*=s*smoothstep(0.0,0.05,(p.y-y0)/H+0.015)*smoothstep(14.0,150.0,t);
     float st=max(THICK+t*0.005,dz*0.30), e=1.0-exp(-s*st*0.040);
 #ifdef LOOSE
-    if(seen<2) side=look(p+uSunDir*(70.0+t*0.006),t).r; seen++; float lit=mix(m.g,1.0,0.35)*smoothstep(150.0,-90.0,side)*(0.55+0.45*h), seep=exp(-dz*0.0036)*(1.0-h)*0.16;
+    // steep sides: the baked light changes there within a few metres, so they get billows and light of their own from the map turned upright
+    if(seen<2){ side=look(p+uSunDir*(70.0+t*0.006),t).r; wall=max(wall,smoothstep(1.3,3.6,f/max(t-rim,1.0))); if(wall>0.0){ float y=p.y-y0; bulge=(lump(vec2(p.x+p.z*0.41,y*1.2+700.0),WALLK,t*px).r+lump(vec2(p.z-p.x*0.33,y*1.2+4300.0),WALLK,t*px).r)*0.5; } } seen++;
+    m.b=mix(m.b,clamp((bulge-0.20)*2.1,0.0,1.25),wall); float lit=mix(mix(m.g,1.0,0.35),0.35+1.05*clamp((bulge-0.16)*2.0,0.0,1.0),wall)*smoothstep(150.0,-90.0,side)*(0.55+0.45*h), seep=exp(-dz*0.0036)*(1.0-h)*0.16;
 #else
     float lit=m.g*(0.30+0.70*exp(-dz*0.0062))*(0.42+0.58*h), seep=exp(-dz*0.0042)*(1.0-h)*0.30;
 #endif
@@ -123,7 +127,7 @@ export class Deck {
     const q = gfx.q, loose = at.cover < 0.8 && q >= 1, geo = (this.geo = new THREE.BufferGeometry()); geo.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
     this.scale = q >= 2 ? 0.66 : (q >= 1 ? 0.38 : 0.32) * (loose ? 0.88 : 1); this.scene = new THREE.Scene(); this.size = new THREE.Vector2(); this.buf = new THREE.Vector2();
     const trace = (this.trace = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: VS, fragmentShader: FS, depthTest: false, depthWrite: false, toneMapped: false, blending: THREE.NoBlending, uniforms: { ...atmosU, ...cloudU, tM: { value: bakeDeck(renderer, sun, at.thick) }, uLit: { value: new THREE.Color(tod.puff[0]) }, uShade: { value: new THREE.Color(tod.puff[1]) } },
-      defines: { FAR: loose && q < 2 ? '36000.0' : '90000.0', STEPS: q >= 2 ? 80 : (q >= 1 ? 34 : 22) - (loose ? 4 : 0), FIND: q >= 2 ? 5 : 3, THICK: q >= 2 ? '16.0' : '26.0', STEPK: q >= 2 ? '0.006' : '0.012', LITK: loose ? '0.86' : '1.12', ...(q >= 1 ? { DETAIL: '' } : {}), ...(loose ? { LOOSE: '' } : {}) } }));
+      defines: { FAR: loose && q < 2 ? '36000.0' : '90000.0', STEPS: q >= 2 ? 80 : (q >= 1 ? 34 : 22) - (loose ? 4 : 0), FIND: q >= 2 ? 5 : 4, THICK: q >= 2 ? '16.0' : '26.0', STEPK: q >= 2 ? '0.006' : '0.012', LITK: loose ? '0.86' : '1.12', WALLK: '4.3', ...(q >= 1 ? { DETAIL: '' } : {}), ...(loose ? { LOOSE: '' } : {}) } }));
     const tri = new THREE.Mesh(geo, trace); tri.frustumCulled = false; this.scene.add(tri);
     this.rt = new THREE.WebGLRenderTarget(8, 8, { count: 2, type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
     const U = (this.layU = { tC: { value: this.rt.textures[0] }, tD: { value: this.rt.textures[1] }, uVP: { value: new THREE.Matrix4() }, uSize: { value: this.size }, tB: { value: null } });

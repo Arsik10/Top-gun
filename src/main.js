@@ -125,7 +125,7 @@ class App {
     this.party = new Together(this);
     this.ui = new UI(this);
     this.state = 'menu'; this.game = null; this.lastMission = null;
-    this.touchEl = document.getElementById('touch'); this.pauseBtn = document.getElementById('pauseBtn');
+    this.touchEl = document.getElementById('touch'); this.pauseBtn = document.getElementById('pauseBtn'); this.viewBtn = document.getElementById('viewBtn');
 
     // drag to rotate the hangar jet
     let lx = 0;
@@ -205,14 +205,14 @@ class App {
     const touch = s.touch === 'on' || (s.touch === 'auto' && this.input.isTouch);
     this.touchOn = touch;
     this.touchEl.style.display = flying && touch ? 'block' : 'none';
-    this.pauseBtn.style.display = flying ? 'block' : 'none';
+    this.pauseBtn.style.display = this.viewBtn.style.display = flying ? 'block' : 'none';
     this.input.active = flying;
   }
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
     this.renderer.setSize(w, h, false);
     if (this.post) this.post.setSize(w * this.renderer.getPixelRatio(), h * this.renderer.getPixelRatio());
-    this.hud.resize(w, h);
+    this.hud.resize(w, h); this.viewBtn.style.right = Math.round(170 * Math.min(1.5, Math.max(0.62, Math.min(w / 1100, h / 620)))) + 'px';
     this.hangar.resize(w, h);
     if (this.game) this.game.resize(w, h);
   }

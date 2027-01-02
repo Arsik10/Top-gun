@@ -18,7 +18,7 @@ function fresh() {
     cheats: {},
     usedCodes: {},
     stats: { kills: 0, ground: 0, sorties: 0, wins: 0, bestWave: 0 },
-    settings: { speed: 'boost', invertY: false, mouse: false, sound: true, fps: ('ontouchstart' in globalThis || (globalThis.navigator && navigator.maxTouchPoints > 0)) ? 30 : 60, quality: ('ontouchstart' in globalThis || (globalThis.navigator && navigator.maxTouchPoints > 0)) ? 1 : 2, touch: 'auto', sens: 1, difficulty: 'normal' },
+    settings: { view: 'chase', speed: 'boost', invertY: false, mouse: false, sound: true, fps: ('ontouchstart' in globalThis || (globalThis.navigator && navigator.maxTouchPoints > 0)) ? 30 : 60, quality: ('ontouchstart' in globalThis || (globalThis.navigator && navigator.maxTouchPoints > 0)) ? 1 : 2, touch: 'auto', sens: 1, difficulty: 'normal' },
   };
 }
 export function newJetState() {

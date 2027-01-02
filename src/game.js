@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { World } from './world.js';
 import { FX } from './fx.js';
 import { Lamps } from './lights.js';
+import { Cockpit } from './cockpit.js';
 import { Aircraft, GroundUnit, makeSlots, clamp, BULLET_SPEED, EXPOSED } from './entities.js';
 import { AIPilot } from './ai.js';
 import { JET_BY_ID, computeStats, WEAPONS, TRAILS, jetsOfTier } from './data.js';
@@ -108,7 +109,7 @@ export class Game {
     this.dmgMul = cd === 'easy' ? 0.6 : cd === 'hard' ? 1.35 : mission.mult ? (mission.mult < 1 ? 0.7 : mission.mult > 1.5 ? 1.3 : 1) : 1;
     this.focus = new V(0, this.world.map.base + 1800, 0);
     this.navPoint = null; this.navLabel = ''; this.warn = ''; this.timer = null;
-    this.oob = 0; this.msSide = 1; this.camMode = 0; this.allyN = 1; this.vars = {};
+    this.oob = 0; this.msSide = 1; this.peek = 0; this.camMode = save.s.settings.view === 'cockpit' ? 1 : 0; this.cockpit = null; this.allyN = 1; this.vars = {};
     this.camQ = new THREE.Quaternion();
     const st = mission.start || { x: 0, y: 2000, z: 6000, heading: 0 };
     this.addPlayer(this.guest ? beside(st) : st);
@@ -493,7 +494,7 @@ export class Game {
       if (!p.fireSlot() && c.firePressed) sfx.deny();
     }
     if (c.flare && p.dropFlare()) sfx.flare();
-    if (c.cam) this.camMode = (this.camMode + 1) % 2;
+    if (c.cam) { this.camMode = (this.camMode + 1) % 2; this.save.s.settings.view = this.camMode ? 'cockpit' : 'chase'; this.save.store(); }
   }
 
   // ---------- mission flow ----------
@@ -611,11 +612,13 @@ export class Game {
 
   // the jet to look at: after the crash, the friend's
   get watched() { const p = this.player, m = this.mate; return !p.alive && m && m.alive && p.downT < RESPAWN - 2.6 ? m : p; }
+  get inside() { const p = this.player; return this.camMode === 1 && p.alive && this.watched === p; } // looking out of the cockpit
   updateCamera(dt, ctl) {
-    const p = this.watched, cam = this.camera, lk = this.look;
+    const p = this.watched, cam = this.camera, lk = this.look, inside = this.inside;
+    if (inside && !this.cockpit) { this.cockpit = new Cockpit(p.jetId); this.scene.add(this.cockpit.group); cam.layers.enable(1); } if (this.cockpit) this.cockpit.group.visible = inside;
     // chase camera: follows where the jet is going, not its bank, so the horizon stays readable while the jet rolls and flips
     if (p.alive) {
-      if (this.camMode === 1 && p.isPlayer) this.camQ.copy(p.quat);
+      if (inside) this.camQ.copy(p.quat);
       else {
         _q2.copy(p.path).multiply(_q.setFromAxisAngle(_a.set(0, 0, 1), -Math.sin(p.bank) * 0.16));
         this.camQ.slerp(_q2, 1 - Math.exp(-dt * 4.6));
@@ -626,14 +629,13 @@ export class Game {
       if (ctl.looking) { lk.yaw += ctl.lookX; lk.pitch += ctl.lookY; lk.hold = 0.3; }
       else if (ctl.padLook) { const f = Math.min(1, dt * 7); lk.yaw += (ctl.padLook[0] - lk.yaw) * f; lk.pitch += (ctl.padLook[1] - lk.pitch) * f; lk.hold = 0; }
       else if ((lk.hold -= dt) <= 0) { const f = Math.exp(-dt * 5.5); lk.yaw *= f; lk.pitch *= f; }
-      lk.yaw = clamp(lk.yaw, -Math.PI, Math.PI); lk.pitch = clamp(lk.pitch, -1.25, 1.25);
+      const neck = inside ? 2.35 : Math.PI; lk.yaw = clamp(lk.yaw, -neck, neck); lk.pitch = clamp(lk.pitch, inside ? -0.9 : -1.25, 1.25);
     }
     const free = Math.abs(lk.yaw) + Math.abs(lk.pitch) > 0.002;
     _q2.copy(this.camQ);
     if (free) _q2.multiply(_q.setFromAxisAngle(_a.set(0, 1, 0), -lk.yaw)).multiply(_q.setFromAxisAngle(_a.set(1, 0, 0), lk.pitch));
-    if (this.camMode === 1 && p.alive && p.isPlayer) {
-      cam.position.copy(p.pos).addScaledVector(p.up, 1.3).addScaledVector(p.fwd, -p.half * 0.45 + 2);
-      p.mesh.visible = false;
+    if (inside) {
+      p.mesh.visible = true; this.cockpit.place(p, dt, cam.position); this.cockpit.update(this, dt); this.peek += ((free ? 0 : clamp(p.cp, -0.5, 1) * 0.11 * (1 - this.zoom)) - this.peek) * Math.min(1, dt * 3); _q2.multiply(_q.setFromAxisAngle(_a.set(1, 0, 0), this.peek)); // the pilot looks up into the turn
     } else {
       p.mesh.visible = !p.removed;
       const s = p.half / 7;
@@ -652,7 +654,7 @@ export class Game {
       _q.setFromAxisAngle(NEG_Z, (Math.random() - 0.5) * 0.01 * this.shake); cam.quaternion.multiply(_q);
     }
     const h = this.world.surfaceAt(cam.position.x, cam.position.z) + 2.5;
-    if (cam.position.y < h) cam.position.y = h;
+    if (cam.position.y < h && !inside) cam.position.y = h;
     // gun close-up: the camera pushes in when a target is inside gun range, and tighter still while firing
     let zt = 0;
     const tg = p.target;
@@ -662,14 +664,14 @@ export class Game {
       if (d < 1700 && p.fwd.angleTo(_b) < 0.5) zt = 0.35;
     }
     this.zoom += (zt - this.zoom) * Math.min(1, dt * (zt > this.zoom ? 5 : 2.5));
-    const fov = (62 + 13 * clamp((p.speed - 180) / 320, 0, 1) + 11 * this.kick * (1 - this.zoom)) * (1 - 0.36 * this.zoom);
+    const fov = inside ? (62 + 5 * clamp((p.speed - 180) / 320, 0, 1)) * (1 - 0.38 * this.zoom) : (62 + 13 * clamp((p.speed - 180) / 320, 0, 1) + 11 * this.kick * (1 - this.zoom)) * (1 - 0.36 * this.zoom);
     if (Math.abs(fov - cam.fov) > 0.05) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 5); cam.updateProjectionMatrix(); this.fx.setViewport(window.innerHeight, cam.fov); }
   }
   resize(w, h) { this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); this.fx.setViewport(h, this.camera.fov); this.lamps.mat.uniforms.uK.value = this.fx.smoke.mat.uniforms.scale.value; }
   dispose() {
     sfx.engineStop();
     this.scene.traverse((o) => { if (o.geometry && o.geometry !== missileGeo) o.geometry.dispose(); });
-    this.world.dispose(); this.fx.dispose(); this.lamps.dispose();
+    this.world.dispose(); this.fx.dispose(); this.lamps.dispose(); if (this.cockpit) this.cockpit.dispose();
   }
 }
 
