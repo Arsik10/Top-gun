@@ -271,7 +271,7 @@ export class Aircraft {
     const g = this.g;
     this.turretCd -= dt;
     if (this.turretCd > 0) return;
-    const t = g.nearestEnemy(this, 1100, true);
+    const t = g.nearestEnemy(this, 1100);
     if (!t) { this.turretCd = 0.6; return; }
     if (this.turretBurst <= 0) this.turretBurst = 10;
     this.turretBurst--;
@@ -361,7 +361,7 @@ export class GroundUnit {
     if (this.kind === 'sam' || this.kind === 'ship') {
       this.cd -= dt;
       if (this.cd <= 0) {
-        const t = g.nearestEnemy(this, SAM_MISSILE.range, true, g.samCeiling);
+        const t = g.nearestEnemy(this, SAM_MISSILE.range);
         // one missile at a time per target, and nothing that hides in the ground clutter
         const clear = t && t.incoming < 1 && (t.pos.y - g.world.surfaceAt(t.pos.x, t.pos.z) > 230 || t.pos.distanceTo(this.aim) < 1300) && g.world.los(this.aim, t.pos);
         if (clear) {
@@ -373,7 +373,7 @@ export class GroundUnit {
     if (this.kind === 'aaa' || this.kind === 'ship') {
       this.bcd -= dt;
       if (this.bcd <= 0) {
-        const t = g.nearestEnemy(this, 2600, true, g.samCeiling);
+        const t = g.nearestEnemy(this, 2600);
         if (!t) { this.bcd = 0.8; return; }
         if (this.burst <= 0) this.burst = 9;
         this.burst--;

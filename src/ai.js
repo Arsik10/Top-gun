@@ -124,11 +124,11 @@ export class AIPilot {
     const ac = this.ac, inp = ac.input;
     if (this.extend > 0) {
       this.extend -= dt;
-      _a.copy(ac.pos).addScaledVector(ac.fwd, 2500); _a.y = t.pos.y + 900;
+      _a.copy(ac.pos).addScaledVector(ac.fwd, 2500); _a.y = Math.max(t.pos.y + 900, g.strikeTop);
       this.autopilot(_a, 1.0, ac.stats.maxSpeed * 0.7);
       return;
     }
-    _a.copy(t.pos); _a.y += dist > 2500 ? 500 : 10;
+    const far = g.strikeTop ? Math.hypot(_d.x, _d.z) > 3300 : dist > 2500; _a.copy(t.pos); _a.y = far ? Math.max(t.pos.y + 500, g.strikeTop) : t.pos.y + 10;
     const ang = this.steerTo(_a);
     inp.throttle = 0.8;
     if (dist < 1100 && ang < 0.05) inp.gun = !ac.gun.over;

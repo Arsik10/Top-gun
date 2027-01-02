@@ -1,5 +1,6 @@
 // Mission recipes, campaign, special operations and battle modes.
-import { canyonCenter } from './world.js';
+import { canyonCenter, CRATER, rimRadius, volcano, ROOF, roofAt } from './volcano.js';
+import { craterBase } from './base.js';
 import { DIFFICULTIES, WEAPONS } from './data.js';
 
 const ALT = { islands: 1800, desert: 1900, mountains: 3600, canyon: 2600 };
@@ -185,79 +186,86 @@ function intercept(o) {
   };
 }
 
-// Low-level gorge run to a hardened target, then fight your way out.
+// The base in the dead volcano: bunker in the middle, stores around it, batteries on the rim. team: whose base it is
+const craterAt = (r, deg) => { const a = (deg * Math.PI) / 180; return [CRATER.x + Math.sin(a) * r, CRATER.z + Math.cos(a) * r]; }; // 0 degrees = the side the gorge comes from
+const fromCrater = (p) => Math.hypot(p.x - CRATER.x, p.z - CRATER.z);
+function buildCrater(g, team, o) {
+  const v = g.vars, base = (v.base = craterBase()), put = (kind, r, deg, skill) => { const [x, z] = craterAt(r, deg); return g.addGround(kind, team, x, z, { exact: true, skill, rot: ((deg + 180) * Math.PI) / 180 }); };
+  g.scene.add(base.group); g.world.baseGlow.value = 1;
+  v.core = g.addGround('core', team, CRATER.x, CRATER.z, { exact: true, rot: 0, hpMul: o.hpMul, essential: o.essential }); v.core.mesh.scale.setScalar(1.35); v.core.radius = 38;
+  v.stores = [put('fuel', 290, 24), put('fuel', 290, 336), put('radar', 280, 180)];
+  for (const [deg, kind] of o.rim) put(kind, rimRadius((deg * Math.PI) / 180), deg, o.skill);
+  for (const pos of base.steam) g.smokers.push({ pos, t: Infinity, size: 15, steam: true });
+  g.strikeTop = CRATER.rim + 800; // attackers come in above the rim and dive
+  g.focus.set(CRATER.x, 2400, CRATER.z);
+}
+// the bunker goes up: lights out, one explosion after another
+function blowCrater(g) {
+  const v = g.vars; v.base.off(); g.world.baseGlow.value = 0; g.smokers = g.smokers.filter((q) => !q.steam);
+  v.stores.forEach((u, i) => g.after(0.5 + i * 0.45, () => u.kill(null)));
+  v.base.steam.forEach((p, i) => g.after(0.9 + i * 0.5, () => { g.boom(p, 2.6); g.smokers.push({ pos: p.clone(), t: 40, size: 24 }); }));
+  for (let i = 0; i < 6; i++) g.after(0.25 + i * 0.4, () => { const [x, z] = craterAt(40 + Math.random() * 140, Math.random() * 360); g.boom({ x, y: CRATER.floor + 15, z }, 2 + Math.random()); });
+}
+
+// Low-level run through the gorge under the radar, over the rim of the volcano, down to the bunker and out again.
 function gorgeStrike(o) {
-  const z0 = 15500, zT = -13000, ceil = 820;
-  const dc = (z) => (canyonCenter(z - 50) - canyonCenter(z + 50)) / 100;
+  const z0 = 15500, dc = (z) => (canyonCenter(z - 50) - canyonCenter(z + 50)) / 100;
+  const [rx, rz] = craterAt(rimRadius(0), 0), rim = { x: rx, y: volcano(rx, rz, 950) + 130, z: rz };
   return {
-    ...o, map: 'canyon', type: 'Low-Level Strike', start: { x: canyonCenter(z0), y: 420, z: z0, heading: Math.atan2(dc(z0), 1), speed: 190 },
+    ...o, map: 'canyon', type: 'Low-Level Strike', start: { x: canyonCenter(z0), y: 420, z: z0, heading: Math.atan2(dc(z0), 1), speed: 210 },
     setup(g) {
-      const v = g.vars;
-      v.core = g.addGround('core', 1, canyonCenter(zT), zT, { exact: true, hpMul: o.coreHp || 1 });
-      v.core.objective = true;
-      for (let z = 11000; z > zT - 1500; z -= 3600) {
-        for (const side of [1, -1]) g.addGround('sam', 1, canyonCenter(z) + side * 1500, z, { exact: true, skill: o.skill });
-      }
-      g.addGround('aaa', 1, canyonCenter(zT) + 900, zT + 300, { exact: true, skill: o.skill });
-      g.addGround('aaa', 1, canyonCenter(zT) - 900, zT - 300, { exact: true, skill: o.skill });
-      g.samCeiling = ceil;
-      g.focus.set(canyonCenter(zT), 2400, zT);
-      v.exposed = 0;
+      for (let z = 11000; z > CRATER.z + 5500; z -= 3600) for (const side of [1, -1]) g.addGround('sam', 1, canyonCenter(z) + side * 1500, z, { exact: true, skill: o.skill });
+      buildCrater(g, 1, { hpMul: o.coreHp || 1, skill: o.skill, rim: [[40, 'sam'], [320, 'sam'], [120, 'sam'], [240, 'sam'], [75, 'aaa'], [285, 'aaa'], [180, 'aaa']] });
+      g.vars.core.objective = true; g.roof = roofAt;
     },
+    onKill(g, victim) { if (victim === g.vars.core) blowCrater(g); },
     phases: [
       {
-        obj: (g) => `Fly the gorge below ${ceil} m to stay under radar  ·  ${km(Math.max(0, g.player.pos.z - zT))} km to target`,
-        start(g) { g.radio('Radar coverage starts at the rim. Stay in the gorge, stay low, stay fast.'); g.navLabel = 'GORGE'; },
-        check(g, dt) {
-          const p = g.player.pos, z = p.z - 1600;
-          g.navPoint = { x: canyonCenter(z), y: 380, z };
-          if (p.y > ceil) { g.vars.exposed += dt; g.warn = 'RADAR EXPOSURE — DESCEND INTO THE GORGE'; } else if (g.warn.startsWith('RADAR')) g.warn = '';
-          return p.z < zT + 3800;
-        },
+        obj: (g) => `Fly the gorge below ${ROOF} m, under the radar  ·  ${km(Math.max(0, fromCrater(g.player.pos) - CRATER.outR))} km to the volcano`,
+        start(g) { g.radio('Their radar sees everything above the rim. Stay in the gorge, stay low, stay fast.'); g.navLabel = 'GORGE'; },
+        check(g) { const z = g.player.pos.z - 1600; g.navPoint = { x: canyonCenter(z), y: 380, z }; return fromCrater(g.player.pos) < 5700 || !g.vars.core.alive; },
       },
       {
-        obj: (g) => `Destroy the Command Core  ·  ${Math.round((g.vars.core.hp / g.vars.core.maxHp) * 100)}%`,
-        start(g) { g.radio('Target ahead at the gorge floor. One pass — make it count.'); g.navPoint = null; g.player.target = g.vars.core; },
-        check(g) {
-          if (g.player.pos.y > ceil) g.warn = 'RADAR EXPOSURE — SAMS ACTIVE'; else if (g.warn.startsWith('RADAR')) g.warn = '';
-          return !g.vars.core.alive;
-        },
+        obj: 'Climb the side of the volcano and roll over the rim',
+        start(g) { g.radio('There is the volcano. Up its side, roll over the rim, and keep it low.'); g.navLabel = 'RIM'; g.navPoint = rim; },
+        check: (g) => fromCrater(g.player.pos) < CRATER.rimR - 100 || !g.vars.core.alive,
       },
       {
-        obj: (g) => `Target destroyed! Climb out and defeat the interceptors  ·  ${g.count(1, 'fighter')} left`,
-        start(g) {
-          g.warn = ''; g.samCeiling = null;
-          g.radio('Direct hit! Bandits scrambling from the north — fight your way out.');
-          const p = g.player.pos;
-          g.addWing(1, o.fighters, o.tier, canyonCenter(zT) + 1500, 2600, clamp(p.z + 5000, -15000, 15000), Math.PI, o.skill);
-        },
+        obj: (g) => `Dive into the crater and destroy the Command Core  ·  ${Math.round((g.vars.core.hp / g.vars.core.maxHp) * 100)}%`,
+        start(g) { g.radio('You are over it. Dive! One pass, make it count.'); g.navPoint = null; g.player.target = g.vars.core; g.player.lockT = 0; },
+        check: (g) => !g.vars.core.alive,
+      },
+      {
+        obj: 'Pull out of the crater!',
+        start(g) { g.navPoint = null; g.roof = null; g.radio('Direct hit! Pull up, get out of there!'); },
+        check: (g) => g.player.pos.y > CRATER.rim + 120 || fromCrater(g.player.pos) > CRATER.rimR + 250,
+      },
+      {
+        obj: (g) => `The base is gone. Fight your way home  ·  ${g.count(1, 'fighter')} left`,
+        start(g) { g.radio('Bandits scrambling from the south, they want you bad. Fight your way out.'); g.addWing(1, o.fighters, o.tier, CRATER.x + 1500, 2900, clamp(g.player.pos.z + 6500, -15000, 15000), 0, o.skill); },
         check: (g) => g.count(1, 'fighter') === 0,
       },
     ],
   };
 }
 
-// Reverse of the gorge strike: you defend the facility.
+// Reverse of the gorge strike: you defend the base.
 function gorgeDefence(o) {
-  const zT = -13000;
   return {
-    ...o, map: 'canyon', type: 'Point Defence', start: { x: canyonCenter(zT) + 600, y: 2400, z: zT + 2500, heading: Math.PI },
+    ...o, map: 'canyon', type: 'Point Defence', start: { x: CRATER.x + 600, y: 2400, z: CRATER.z + 2500, heading: Math.PI },
     setup(g) {
-      const v = g.vars;
-      v.core = g.addGround('core', 0, canyonCenter(zT), zT, { exact: true, hpMul: 3, essential: true });
-      for (const side of [1, -1]) g.addGround('sam', 0, canyonCenter(zT) + side * 1500, zT + 800, { exact: true, skill: 0.3 });
-      if (o.allies) g.addWing(0, o.allies, o.tier, canyonCenter(zT) - 400, 2500, zT + 2800, Math.PI, 0.45);
-      g.focus.set(canyonCenter(zT), 2400, zT);
-      v.w = 0;
+      buildCrater(g, 0, { hpMul: 3, essential: true, skill: 0.3, rim: [[60, 'sam'], [300, 'sam'], [180, 'aaa']] });
+      if (o.allies) g.addWing(0, o.allies, o.tier, CRATER.x - 400, 2500, CRATER.z + 2800, Math.PI, 0.45);
+      g.vars.w = 0;
     },
+    onKill(g, victim) { if (victim === g.vars.core) blowCrater(g); },
     phases: o.waves.map((w, i) => ({
       obj: (g) => `Defend the Command Core  ·  wave ${i + 1}/${o.waves.length}  ·  ${g.count(1)} hostile  ·  core ${Math.round((g.vars.core.hp / g.vars.core.maxHp) * 100)}%`,
       start(g) {
-        const z = 2000 + Math.random() * 3000, x = canyonCenter(z) + (Math.random() - 0.5) * 3000;
-        const h = hdg(x, z, canyonCenter(zT), zT);
-        g.addWing(1, w.strikers, w.tier, x, 1900, z, h, w.skill, { role: 'striker', name: 'Strike Jet' });
-        if (w.escorts) g.addWing(1, w.escorts, w.tier, x + 500, 2500, z + 600, h, w.skill);
-        g.radio(i === 0 ? 'Strike package inbound from the south. Kill the attackers before they reach the core!' : 'Another strike wave on radar!');
+        const z = 2000 + Math.random() * 3000, x = canyonCenter(z) + (Math.random() - 0.5) * 3000, h = hdg(x, z, CRATER.x, CRATER.z);
+        g.addWing(1, w.strikers, w.tier, x, 2100, z, h, w.skill, { role: 'striker', name: 'Strike Jet' });
+        if (w.escorts) g.addWing(1, w.escorts, w.tier, x + 500, 2600, z + 600, h, w.skill);
+        g.radio(i === 0 ? 'Strike package inbound from the south. Stop them before they dive into the crater!' : 'Another strike wave on radar!');
       },
       check: (g) => g.count(1) === 0,
     })),
@@ -375,7 +383,7 @@ export const CAMPAIGN = [
 
   intercept({ id: 'c13', name: 'Decapitation', map: 'islands', seed: 26, tod: 'dawn', tier: 4, skill: 0.65, kind: 'transport', n: 1, escorts: 5, allies: 2, vipName: 'Warlord Transport', brief: 'Intelligence has the enemy field marshal aboard a transport heading for the fleet. Bring it down before it reaches safety.' }),
   strike({ id: 'c14', name: 'Fleet Killer', map: 'islands', seed: 33, tier: 4, skill: 0.65, naval: true, target: { x: 2500, z: -5000 }, brief: 'The enemy invasion fleet is at anchor. Warships carry SAMs and flak; the cargo ships carry the invasion. Sink them all.', targets: [['ship', 0, 0], ['ship', 420, 260], ['cargo', -380, 200], ['cargo', -150, -420], ['cargo', 300, -380]], cap: 3, allies: 2 }),
-  gorgeStrike({ id: 'c15', name: 'Operation Needle', tod: 'dawn', seed: 12, tier: 4, skill: 0.7, fighters: 4, brief: 'The enemy Command Core sits at the bottom of Serpent Gorge, ringed by SAMs that own the sky above the rim. The only way in is through the gorge itself: below the rim, at speed. Hit the core, then fight your way out.' }),
+  gorgeStrike({ id: 'c15', name: 'Operation Needle', tod: 'dawn', seed: 12, tier: 4, skill: 0.7, fighters: 4, brief: 'The enemy Command Core sits inside a dead volcano at the end of Serpent Gorge, ringed by missiles that own the sky above the radar roof. Run the gorge below it, climb the volcano, roll over the rim and dive into the crater. Hit the core, pull out before the far wall, and fight your way home.' }),
   dogfight({ id: 'c16', name: 'Last Light', map: 'islands', seed: 50, tod: 'dusk', tier: 5, brief: 'Everything they have left is in the air. Break their last squadrons and their top ace, "Eclipse", and the war is over.', allies: 3, waves: [{ n: 6, tier: 4, skill: 0.65 }, { n: 5, tier: 5, skill: 0.7 }, { ace: 'Eclipse', n: 3, tier: 5, skill: 0.95, hpMul: 2.6, jets: ['spectre'], label: 'Shoot down the ace "Eclipse"' }] }),
 
   recon({ id: 'c17', name: 'Ghost Trail', map: 'desert', seed: 44, tod: 'dawn', tier: 4, skill: 0.6, ambush: 3, chase: 4, allies: 1, brief: 'The war is over on paper, but someone is rebuilding in the desert. Photograph four hidden sites and bring the film home.' }),
@@ -385,7 +393,7 @@ export const CAMPAIGN = [
 
   defend({ id: 'c21', name: 'Iron Tide', map: 'islands', seed: 80, tier: 5, naval: true, allies: 2, hqName: 'Carrier Resolute', brief: 'The fleet carrying the peacekeepers is under air attack. Protect the carrier Resolute at all costs.', waves: [{ strikers: 3, escorts: 2, tier: 5, skill: 0.65 }, { strikers: 4, escorts: 3, tier: 5, skill: 0.7 }, { strikers: 4, escorts: 4, tier: 5, skill: 0.75 }] }),
   escort({ id: 'c22', name: 'Turncoat', map: 'mountains', seed: 91, tod: 'dawn', tier: 5, kind: 'transport', n: 1, allies: 2, vipName: 'Defector Flight', brief: 'Scorpion — the ace you shot down over the desert — is defecting with Varga\'s war plans. Get that transport across the mountains alive.', waves: [{ t: 10, n: 4, tier: 5, skill: 0.65 }, { t: 50, n: 4, tier: 5, skill: 0.7 }, { t: 92, n: 4, tier: 5, skill: 0.75 }] }),
-  gorgeStrike({ id: 'c23', name: 'Operation Lantern', tod: 'dusk', seed: 12, tier: 5, skill: 0.8, fighters: 6, coreHp: 1.8, brief: 'The war plans point to one place: a rebuilt Command Core at the far end of Serpent Gorge, harder than the first. You know the way.' }),
+  gorgeStrike({ id: 'c23', name: 'Operation Lantern', tod: 'dusk', seed: 12, tier: 5, skill: 0.8, fighters: 6, coreHp: 1.8, brief: 'The war plans point to one place: the volcano again. The Command Core has been rebuilt on the crater floor, harder than the first. You know the way.' }),
   dogfight({ id: 'c24', name: 'The Long Shadow', map: 'mountains', seed: 99, tod: 'dusk', tier: 5, brief: 'General Varga is flying the last prototype himself, with his personal guard. End it.', allies: 3, waves: [{ n: 6, tier: 5, skill: 0.75 }, { ace: 'General Varga', n: 4, tier: 5, skill: 0.97, hpMul: 3, jets: ['phantasm'], label: 'Shoot down General Varga' }] }),
 ];
 const STORY = {
@@ -403,7 +411,7 @@ const STORY = {
   c12: 'Hawthorne: “Varga\'s northern ace, Frostbite, has never lost. Change that.”',
   c13: 'Hawthorne: “Varga himself is aboard that transport. Bring it down and this is over.”',
   c14: 'Echo: “He was not aboard. He never is. But his invasion fleet is real enough — sink it.”',
-  c15: 'Hawthorne: “Everything he has left is run from one bunker at the bottom of Serpent Gorge. Nobody has flown it and lived. Volunteers?”',
+  c15: 'Hawthorne: “Everything he has left is run from one bunker inside a dead volcano. Nobody has flown in there and come out again. Volunteers?”',
   c16: 'Echo: “Last squadrons, last ace. Eclipse flies Varga\'s personal guard. After today we go home.”',
   c17: 'Six months later. Hawthorne: “Peace was signed. Varga was never found. And now the desert is glowing on infrared again.”',
   c18: 'Echo: “They followed your contrail home. Scramble, scramble, scramble!”',
@@ -411,7 +419,7 @@ const STORY = {
   c20: 'Echo: “He is going for the peace conference. Five bombers. I count five. We get all five.”',
   c21: 'Hawthorne: “The peacekeepers sail on the Resolute. If she sinks, so does the treaty.”',
   c22: 'Scorpion: “You beat me fairly. Varga will burn the world out of spite. I am bringing you his plans — if you can keep me alive.”',
-  c23: 'Echo: “Same gorge. Bigger bunker. I hate sequels.”',
+  c23: 'Echo: “Same volcano. Bigger bunker. I hate sequels.”',
   c24: 'Varga, on an open channel: “You have taken everything, Talon. Come and take the last of it.”',
 };
 CAMPAIGN.forEach((m, i) => { m.reward = R(i + 1); m.chapter = Math.floor(i / 4); m.index = i; m.campaign = true; m.story = STORY[m.id]; });
@@ -435,8 +443,8 @@ export const SPECIAL = [
   {
     id: 'needle', name: 'Operation Needle', sub: 'Gorge Run', unlock: 'c8',
     sides: [
-      { label: 'Fly the strike', make: (d) => gorgeStrike({ id: 's_needle_a', name: 'Operation Needle — Strike', seed: 12, tod: 'dusk', tier: d.tier, skill: d.skill, fighters: 4, coreHp: 1.4, brief: 'Thread Serpent Gorge beneath the radar, destroy the Command Core and escape.' }) },
-      { label: 'Defend the core', make: (d) => gorgeDefence({ id: 's_needle_b', name: 'Operation Needle — Defence', seed: 12, tod: 'dusk', tier: d.tier, allies: 1, brief: 'You fly for the defenders. Strike jets are coming up the gorge for the Command Core. Shoot them down before they launch.', waves: [{ strikers: 2, escorts: 1, tier: d.tier, skill: d.skill }, { strikers: 3, escorts: 2, tier: d.tier, skill: d.skill }, { strikers: 4, escorts: 2, tier: d.tier, skill: d.skill + 0.1 }] }) },
+      { label: 'Fly the strike', make: (d) => gorgeStrike({ id: 's_needle_a', name: 'Operation Needle — Strike', seed: 12, tod: 'dusk', tier: d.tier, skill: d.skill, fighters: 4, coreHp: 1.4, brief: 'Thread Serpent Gorge beneath the radar, roll over the rim of the volcano, destroy the Command Core on the crater floor and pull out.' }) },
+      { label: 'Defend the core', make: (d) => gorgeDefence({ id: 's_needle_b', name: 'Operation Needle — Defence', seed: 12, tod: 'dusk', tier: d.tier, allies: 1, brief: 'You fly for the defenders. Strike jets are coming for the Command Core in the volcano. Shoot them down before they dive over the rim.', waves: [{ strikers: 2, escorts: 1, tier: d.tier, skill: d.skill }, { strikers: 3, escorts: 2, tier: d.tier, skill: d.skill }, { strikers: 4, escorts: 2, tier: d.tier, skill: d.skill + 0.1 }] }) },
     ],
   },
   {

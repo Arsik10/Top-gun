@@ -93,7 +93,7 @@ export class Game {
     this.ended = false; this.finished = false; this.result = null; this.endTimer = 0;
     this.feed = []; this.radioMsg = null; this.shake = 0; this.hitMarker = 0; this.flash = 0;
     this.kills = 0; this.groundKills = 0; this.dmgTaken = 0; this.wave = 0;
-    this.samCeiling = null; this.aiMinAlt = 230; this.playerThreat = 1;
+    this.roof = null; this.strikeTop = 0; this.todo = []; this.aiMinAlt = 230; this.playerThreat = 1;
     this.aimCone = 0.13; // angular radius of the gun circle
     this.inCircle = false;
     this.boostMode = (this.settings.speed || 'boost') === 'boost'; // afterburner button and brake, or a manual throttle
@@ -183,15 +183,16 @@ export class Game {
     return u;
   }
 
+  after(t, fn) { this.todo.push({ t, fn }); } // run something a little later
+
   // ---------- queries ----------
   count(team, kind) { let n = 0; for (const a of this.aircraft) if (a.alive && a.team === team && (!kind || a.kind === kind)) n++; return n; }
   countGround(team, essentialOnly) { let n = 0; for (const a of this.grounds) if (a.alive && a.team === team && (!essentialOnly || a.objective)) n++; return n; }
   distToPlayer(p) { return this.camera.position.distanceTo(p); }
-  nearestEnemy(ent, range, airOnly, ceiling) {
+  nearestEnemy(ent, range) {
     let best = null, bd = range * range;
     for (const t of this.aircraft) {
       if (!t.alive || t.team === ent.team) continue;
-      if (ceiling != null && t.pos.y < ceiling) continue;
       const d = t.pos.distanceToSquared(ent.pos);
       if (d < bd) { bd = d; best = t; }
     }
@@ -516,9 +517,12 @@ export class Game {
     this.updateMissiles(dt); this.updateBombs(dt); this.updateFlares(dt);
     for (const s of this.smokers) {
       s.t -= dt; s.e = (s.e || 0) - dt;
-      if (s.e <= 0) { s.e = 0.14; this.fx.smoke.emit(s.pos.x, s.pos.y, s.pos.z, (Math.random() - 0.5) * 6, 14 + Math.random() * 8, (Math.random() - 0.5) * 6, 5, s.size, s.size * 4, 0.1, 0.1, 0.1, 0.6, 0.2); }
+      if (s.e > 0) continue;
+      if (s.steam) { s.e = 0.4; if (this.distToPlayer(s.pos) < 9000) this.fx.smoke.emit(s.pos.x, s.pos.y, s.pos.z, 2 + Math.random() * 3, 9 + Math.random() * 4, (Math.random() - 0.5) * 3, 9, s.size, s.size * 5, 0.8, 0.8, 0.82, 0.34, 0.15); }
+      else { s.e = 0.14; this.fx.smoke.emit(s.pos.x, s.pos.y, s.pos.z, (Math.random() - 0.5) * 6, 14 + Math.random() * 8, (Math.random() - 0.5) * 6, 5, s.size, s.size * 4, 0.1, 0.1, 0.1, 0.6, 0.2); }
     }
-    if (this.smokers.length && this.smokers[0].t <= 0) this.smokers.shift();
+    if (this.smokers.some((s) => s.t <= 0)) this.smokers = this.smokers.filter((s) => s.t > 0);
+    if (this.todo.length) { const due = []; for (const q of this.todo) if ((q.t -= dt) <= 0) due.push(q); if (due.length) { this.todo = this.todo.filter((q) => q.t > 0); for (const q of due) q.fn(); } }
     if (this.aircraft.some((a) => a.removed && !a.isPlayer)) this.aircraft = this.aircraft.filter((a) => !a.removed || a.isPlayer);
     this.fx.update(dt);
     this.updateMission(dt);

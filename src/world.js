@@ -1,5 +1,6 @@
 // Procedural terrain, sky, clouds and lighting.
 import * as THREE from 'three';
+import { canyonCenter, volcano, gorgeDepth, CRATER } from './volcano.js';
 import { gfx, TIMES, ATMOS, atmosU, setAtmosphere, patchAtmos, bakeTexture, fsMaterial, blit } from './gfx.js';
 
 function hash(ix, iz, seed) {
@@ -28,9 +29,7 @@ function grid(H, nx, nz, fx, fz) {
   const d = H[k + nx + 2]; return d + (c - d) * (1 - u) + (b - d) * (1 - v);
 }
 
-export function canyonCenter(z) {
-  return 1500 * Math.sin(z / 2700) + 600 * Math.sin(z / 950 + 1.3);
-}
+export { canyonCenter };
 
 export const MAPS = {
   islands: {
@@ -79,14 +78,14 @@ export const MAPS = {
   canyon: {
     name: 'Serpent Gorge', sizeX: 24000, sizeZ: 38000, nx: 240, nz: 380, water: false, base: 950, baseColor: 0xa9643c,
     height(x, z, seed) {
-      const plateau = 950 + (fbm(x / 3000, z / 3000, seed, 4) - 0.5) * 320;
+      const plateau = 950 + (fbm(x / 3000, z / 3000, seed, 4) - 0.5) * 320, peak = volcano(x, z, plateau), ground = peak === null ? plateau : peak;
       const d = Math.abs(x - canyonCenter(z));
       const wall = sstep(150, 560, d + (fbm(x / 500, z / 500, seed + 3, 2) - 0.5) * 160);
       const floor = 60 + sstep(0, 150, d) * 40;
-      return lerp(floor, plateau, wall);
+      return lerp(ground, floor, (1 - wall) * gorgeDepth(x, z));
     },
     outer(x, z, seed) { return 950 + (fbm(x / 3000, z / 3000, seed, 4) - 0.5) * 320 + sstep(0.55, 0.62, fbm(x / 5200, z / 5200, seed + 31, 3)) * 240; }, // beyond the detailed map: plateau and mesas, no gorge
-    color(h, slope, c) {
+    color(h, slope, c, x, z) {
       if (h < 75) c.setHex(0x3d7f8f);
       else if (h < 110) c.setHex(0x8a9a5a);
       else {
@@ -94,6 +93,7 @@ export const MAPS = {
         c.setHex(band === 0 ? 0xb5623a : band === 1 ? 0xc8804c : 0x9c4f30);
         if (slope < 0.25 && h > 800) c.setHex(0xc9935d);
       }
+      const r = Math.hypot(x - CRATER.x, z - CRATER.z); if (r < CRATER.outR) c.lerp(TMP.setHex(slope > 0.9 ? 0x2b2626 : 0x3a3230), sstep(CRATER.outR, CRATER.outR - 900, r));
     },
   },
 };
@@ -120,6 +120,9 @@ float cloudCov(vec2 p){ p=mat2(0.83,0.56,-0.56,0.83)*p; float a=texture2D(uNoise
 const TERRAIN_FS = `
 uniform sampler2D uGround, uRock; uniform vec3 uC[6]; uniform vec4 uHgt, uSlp;
 varying vec3 vWN, vN1; varying vec3 vOcc;
+#ifdef VOLCANO
+varying float vVol;
+#endif
 vec3 tN; float tRough, tSun;
 vec3 terrain(){
   vec3 P=vWPos, N=normalize(vWN); float dist=length(P-cameraPosition), near=1.0-smoothstep(120.0,900.0,dist), mid=1.0-smoothstep(1800.0,7000.0,dist);
@@ -151,6 +154,10 @@ vec3 terrain(){
   vec3 rc=mix(uC[3],uC[4],mix(n2.b,band,uSlp.z)); rc*=0.55+0.85*mix(r2.b,r1.b,0.5*mid);
   vec3 c=mix(gc,rc,rock); c=mix(c,uC[5]*(0.93+0.1*g2.b),high);
   c*=0.88+0.26*n1.g;
+#ifdef VOLCANO
+  { float l=dot(c,vec3(0.3,0.5,0.2)); vec3 b=mix(vec3(0.105,0.095,0.095),vec3(0.20,0.10,0.07),smoothstep(0.52,0.78,n2.g+(r2.b-0.5)*0.4)*0.6)*(0.45+2.1*l); // basalt with rusty streaks
+    b=mix(b,vec3(0.16,0.15,0.145)*(0.8+0.5*g2.b),(1.0-rock)*0.55); c=mix(c,b,vVol); }
+#endif
 #ifdef MAPS
   vec2 gn=(g1.rg-0.5)*1.5*near+(g2.rg-0.5)*0.75*mid, rn=((r1.rg-0.5)*0.95*mid+(r2.rg-0.5)*1.35)*(1.0-high*0.7);
   vec2 bn=mix(gn*(1.0-high*0.6),rn,rock);
@@ -267,7 +274,7 @@ export class World {
         occ.set(shade(x, z, h), k * 2);
         const hl = H[j * W + Math.max(0, i - 1)], hr = H[j * W + Math.min(nx, i + 1)];
         const hu = H[Math.max(0, j - 1) * W + i], hd = H[Math.min(nz, j + 1) * W + i];
-        m.color(h, Math.hypot((hr - hl) / (2 * this.cx), (hd - hu) / (2 * this.cz)), c);
+        m.color(h, Math.hypot((hr - hl) / (2 * this.cx), (hd - hu) / (2 * this.cz)), c, x, z);
         const v = 0.92 + 0.14 * hash(i, j, 3);
         col[k * 3] = c.r * v; col[k * 3 + 1] = c.g * v; col[k * 3 + 2] = c.b * v;
       }
@@ -288,7 +295,7 @@ export class World {
     for (let j = 0, k = 0; j <= O.nz; j++) for (let i = 0; i <= O.nx; i++, k++) {
       const x = O.x0 + i * O.cx, z = O.z0 + j * O.cz, h = O.H[k]; oP.set([x, h, z], k * 3);
       if (i > O.px && i < O.px + Nx && j > O.pz && j < O.pz + Nz) continue; // under the detailed map
-      normal(oN, k, x, z); oO.set(shade(x, z, h), k * 2); m.color(h, Math.hypot(oN[k * 3], oN[k * 3 + 2]) / oN[k * 3 + 1], c); oC.set([c.r, c.g, c.b], k * 3);
+      normal(oN, k, x, z); oO.set(shade(x, z, h), k * 2); m.color(h, Math.hypot(oN[k * 3], oN[k * 3 + 2]) / oN[k * 3 + 1], c, x, z); oC.set([c.r, c.g, c.b], k * 3);
     }
     const ring = new THREE.BufferGeometry(); for (const [n, a, s] of [['position', oP, 3], ['normal', oN, 3], ['color', oC, 3], ['aOcc', oO, 2]]) ring.setAttribute(n, new THREE.BufferAttribute(a, s));
     this.terrainMat = this.groundMaterial();
@@ -318,23 +325,24 @@ export class World {
 
   groundMaterial() {
     const L = GROUND_LOOK[this.mapId], full = gfx.noise;
-    const mat = new THREE.MeshLambertMaterial({ vertexColors: !full });
+    const mat = new THREE.MeshLambertMaterial({ vertexColors: !full }), volc = this.mapId === 'canyon' && full; this.baseGlow = { value: 0 }; // floodlights of the crater base
     mat.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, cloudU, { uC: { value: L.c.map((h) => new THREE.Color(h)) }, uHgt: { value: new THREE.Vector4(...L.h) }, uSlp: { value: new THREE.Vector4(...L.s) } });
+      Object.assign(s.uniforms, cloudU, { uGlow: this.baseGlow, uC: { value: L.c.map((h) => new THREE.Color(h)) }, uHgt: { value: new THREE.Vector4(...L.h) }, uSlp: { value: new THREE.Vector4(...L.s) } });
       if (full && gfx.maps) Object.assign(s.uniforms, { uGround: { value: bakeTexture(this.renderer, 'ground') }, uRock: { value: bakeTexture(this.renderer, 'rock') } });
       // slow-changing terms (haze, cloud shadow, kilometre-scale noise) are evaluated per vertex: the ground fills the screen, so this is where heat is saved
-      s.vertexShader = 'attribute vec2 aOcc; varying vec3 vOcc; varying vec3 vWN, vN1;\n' + s.vertexShader.replace('#include <common>', '#include <common>\n' + CLOUD_COV)
-        .replace('#include <begin_vertex>', `#include <begin_vertex>\nvWN=normal; vN1=texture2D(uNoise,position.xz/5200.0).rgb; vOcc=vec3(aOcc,${gfx.shadow ? '1.0-0.62*cloudCov(position.xz+uSunDir.xz/max(uSunDir.y,0.2)*(uCloudY.x-position.y))' : '1.0'});`);
+      s.vertexShader = 'attribute vec2 aOcc; varying vec3 vOcc; varying vec3 vWN, vN1;' + (volc ? ' varying float vVol;' : '') + '\n' + s.vertexShader.replace('#include <common>', '#include <common>\n' + CLOUD_COV)
+        .replace('#include <begin_vertex>', `#include <begin_vertex>\nvWN=normal; vN1=texture2D(uNoise,position.xz/5200.0).rgb; vOcc=vec3(aOcc,${gfx.shadow ? '1.0-0.62*cloudCov(position.xz+uSunDir.xz/max(uSunDir.y,0.2)*(uCloudY.x-position.y))' : '1.0'});${volc ? `vVol=1.0-smoothstep(${(CRATER.outR - 1000).toFixed(1)},${(CRATER.outR - 150).toFixed(1)},length(position.xz-vec2(${CRATER.x.toFixed(1)},${CRATER.z.toFixed(1)}))+(vN1.r-0.5)*900.0);` : ''}`);
       s.fragmentShader = s.fragmentShader
         .replace('void main() {', (full ? TERRAIN_FS : 'varying vec3 vWN; varying vec3 vOcc;') + '\nvoid main() {')
-        .replace('#include <common>', '#include <common>\nuniform sampler2D uNoise;')
-        .replace('#include <map_fragment>', full ? 'diffuseColor.rgb = terrain();' : 'diffuseColor.rgb *= 0.75+0.5*texture2D(uNoise,vWPos.xz/900.0).g;')
+        .replace('#include <common>', '#include <common>\nuniform sampler2D uNoise;' + (volc ? 'uniform float uGlow;' : ''))
+        .replace('#include <map_fragment>', full ? 'diffuseColor.rgb = terrain();' + (volc ? `\n{ vec2 k=vWPos.xz-vec2(${CRATER.x.toFixed(1)},${CRATER.z.toFixed(1)}); totalEmissiveRadiance+=diffuseColor.rgb*vec3(5.2,3.1,1.45)*uGlow*exp(-dot(k,k)/110000.0); }` : '') : 'diffuseColor.rgb *= 0.75+0.5*texture2D(uNoise,vWPos.xz/900.0).g;')
         .replace('#include <normal_fragment_maps>', full ? 'normal = normalize((viewMatrix*vec4(tN,0.0)).xyz);' : '')
         .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
           reflectedLight.directDiffuse*=vOcc.x*vOcc.z; reflectedLight.indirectDiffuse*=vOcc.y;`);
     };
     if (full) mat.defines = { ...(gfx.maps ? { MAPS: '' } : {}), ...(gfx.q >= 2 ? { FINE: '' } : {}), ...(gfx.parallax && gfx.maps ? { POM: '' } : {}) };
-    return patchAtmos(mat, 'ground' + full + !!gfx.shadow, true);
+    if (volc) mat.defines = { ...mat.defines, VOLCANO: '' };
+    return patchAtmos(mat, 'ground' + full + !!gfx.shadow + volc, true);
   }
 
   buildWater(y, ex, ez) {
@@ -509,7 +517,7 @@ export class World {
       const r = hash(i, j, 21), x = (i + (hash(i, j, 22) - 0.5) * 0.95) * S, z = (j + (hash(i, j, 23) - 0.5) * 0.95) * S, y = this.heightAt(x, z);
       const sl = Math.abs(this.heightAt(x + 40, z) - y) + Math.abs(this.heightAt(x, z + 40) - y), patch = vnoise(x / 420, z / 420, 77);
       let ok = sl < 34 && r < (this.tKind === 'scrub' ? 0.42 : sstep(0.22, 0.52, patch));
-      if (this.map.water && y < 17) ok = false; if (this.mapId === 'canyon' && y < 84) ok = false; if (this.tKind === 'pine' && y > Lk.h[2] - 60) ok = false;
+      if (this.map.water && y < 17) ok = false; if (this.mapId === 'canyon' && (y < 84 || Math.hypot(x - CRATER.x, z - CRATER.z) < CRATER.outR - 500)) ok = false; if (this.tKind === 'pine' && y > Lk.h[2] - 60) ok = false;
       const s = ok ? 0.65 + hash(i, j, 24) * 0.75 : 0, a = r * 40;
       M.set(Math.cos(a) * s, 0, Math.sin(a) * s, x, 0, s * (0.85 + 0.4 * hash(i, j, 25)), 0, y - 0.6, -Math.sin(a) * s, 0, Math.cos(a) * s, z, 0, 0, 0, 1);
       T.setMatrixAt(k, M); C.setHSL(0, 0, 0.5 + 0.35 * hash(i, j, 26)); C.r *= 1 + 0.35 * hash(i, j, 27); T.setColorAt(k, C.multiplyScalar(1.7));
