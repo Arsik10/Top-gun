@@ -179,18 +179,21 @@ export class HUD {
 
       // ---- flight data (left/right of centre)
       const agl = p.pos.y - g.world.surfaceAt(p.pos.x, p.pos.z);
-      const box = (x, label, val, sub, align) => {
+      const box = (x, label, val, mid, sub, align, col) => {
         c.fillStyle = 'rgba(6,14,20,0.45)'; c.strokeStyle = 'rgba(157,255,200,0.55)'; c.lineWidth = 1.2 * u;
-        const w = 104 * u, h = 50 * u, y = H * 0.44;
+        const w = 108 * u, h = 64 * u, y = H * 0.44;
         const x0 = align < 0 ? x - w : x;
         c.fillRect(x0, y - h / 2, w, h); c.strokeRect(x0, y - h / 2, w, h);
         c.textAlign = 'center'; c.fillStyle = 'rgba(157,255,200,0.75)'; font(10); c.fillText(label, x0 + w / 2, y - h / 2 + 9 * u);
-        c.fillStyle = HUDC; font(21, true); c.fillText(val, x0 + w / 2, y + 2 * u);
-        font(10); c.fillStyle = 'rgba(157,255,200,0.75)'; c.fillText(sub, x0 + w / 2, y + h / 2 - 8 * u);
+        c.fillStyle = HUDC; font(21, true); c.fillText(val, x0 + w / 2, y - 7 * u);
+        font(12, true); c.fillText(mid, x0 + w / 2, y + 11 * u);
+        font(10, !!col); c.fillStyle = col || 'rgba(157,255,200,0.75)'; c.fillText(sub, x0 + w / 2, y + h / 2 - 8 * u);
       };
       const cxw = Math.min(W * 0.27, 330 * u);
-      box(W / 2 - cxw, 'SPEED km/h', Math.round(p.speed * 3.6), p.ab ? 'AFTERBURNER' : p.input.brake ? 'BRAKING' : g.boostMode ? 'CRUISE' : `THROTTLE ${Math.round(p.throttle * 100)}%`, -1);
-      box(W / 2 + cxw, 'ALTITUDE m', Math.round(p.pos.y), `AGL ${Math.round(agl)}`, 1);
+      this.gs = (this.gs || 1) + (clamp(p.gload, -3, p.stats.gmax) - (this.gs || 1)) * Math.min(1, dt * 6); // steady enough to read
+      const mode = p.ab ? ['AFTERBURNER', '#ffb229'] : p.input.brake ? ['BRAKING'] : p.superCruising ? ['SUPERCRUISE', '#8fe8ff'] : [g.boostMode ? 'CRUISE' : `THROTTLE ${Math.round(p.throttle * 100)}%`];
+      box(W / 2 - cxw, 'SPEED km/h', Math.round(p.speed * 3.6), `M ${p.mach.toFixed(2)}   ${this.gs.toFixed(1)} G`, mode[0], -1, mode[1]);
+      box(W / 2 + cxw, 'ALTITUDE m', Math.round(p.pos.y), `${Math.round(agl)} m`, 'ABOVE GROUND', 1);
       // heading
       const hd = ((Math.atan2(p.fwd.x, -p.fwd.z) * 180) / Math.PI + 360) % 360;
       font(12, true); c.fillStyle = HUDC; c.textAlign = 'center';

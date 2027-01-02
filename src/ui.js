@@ -1,10 +1,11 @@
 // DOM menus: main menu, campaign, modes, special ops, hangar, promo codes, settings, results.
 import { save } from './save.js';
-import { JETS, JET_BY_ID, UPGRADES, MAX_UPGRADE, upgradeCost, statBars, WEAPONS, SLOT_A_WEAPONS, SLOT_B_WEAPONS, PAINTS, TRAILS, EMBLEMS, HANGAR_FOR_TIER, DIFFICULTIES, xpForLevel, MAX_LEVEL, GAME_TITLE } from './data.js';
+import { JETS, JET_BY_ID, UPGRADES, MAX_UPGRADE, upgradeCost, upgradeText, statBars, computeStats, WEAPONS, SLOT_A_WEAPONS, SLOT_B_WEAPONS, PAINTS, TRAILS, EMBLEMS, HANGAR_FOR_TIER, DIFFICULTIES, xpForLevel, MAX_LEVEL, GAME_TITLE } from './data.js';
 import { CAMPAIGN, CHAPTERS, SPECIAL, MODES, buildMode, buildSpecial } from './missions.js';
 import { MAPS } from './world.js';
 import { EFFECTS, resolveFx } from './gfx.js';
 import { sfx } from './audio.js';
+import { topMach, circleTime } from './flight.js';
 
 const $ = (s) => document.querySelector(s);
 const fmt = (n) => Math.round(n).toLocaleString('en-US');
@@ -170,8 +171,11 @@ export class UI {
     const tabs = [['overview', 'OVERVIEW'], ['upgrades', 'UPGRADES'], ['armory', 'ARMORY'], ['paint', 'CUSTOMIZE']];
     let body = '';
     if (this.tab === 'overview') {
-      const bars = statBars(sel, st.up);
+      const bars = statBars(sel, st.up), now = computeStats(sel, st.up), R = sel.stats, eng = st.up.engine || 0, mx = eng >= MAX_UPGRADE, m = (x) => 'Mach ' + x.toFixed(2).replace(/0$/, '');
+      const kv = (k, v, sub) => `<div class="kv"><span>${k}</span><b>${v}${sub ? `<i>${sub}</i>` : ''}</b></div>`;
       body = `<p class="desc">${sel.desc}</p>${Object.entries(bars).map(([k, v]) => `<div class="stat"><span>${k}</span><div class="bar"><i style="width:${Math.round(v * 100)}%"></i></div></div>`).join('')}
+        ${kv('Top speed', m(topMach(now, 11000)), mx ? '' : `${m(R.mach[1])} at Engine ${MAX_UPGRADE}`)}${R.sc ? kv('Supercruise', m(R.sc), mx ? '' : `unlocks at Engine ${MAX_UPGRADE}`) : ''}
+        ${kv('Full circle', circleTime(now).toFixed(0) + ' s')}${kv('G limit', now.gmax.toFixed(1))}
         <div class="kv"><span>Gun</span><b>${sel.gun.name}</b></div><div class="kv"><span>Pylons</span><b>${sel.hard[0]} primary · ${sel.hard[1]} secondary</b></div>
         <div class="kv"><span>Countermeasures</span><b>${sel.flares} flares</b></div>${sel.stealth ? '<div class="kv"><span>Special</span><b>Stealth — slow to lock</b></div>' : ''}`;
     } else if (!owned) {
@@ -179,7 +183,7 @@ export class UI {
     } else if (this.tab === 'upgrades') {
       body = UPGRADES.map((u) => {
         const lv = st.up[u.id] || 0, cost = upgradeCost(sel, lv);
-        return `<div class="up"><div><b>${u.name}</b><span>${u.desc}</span><div class="pips">${Array.from({ length: MAX_UPGRADE }, (_, i) => `<i class="${i < lv ? 'on' : ''}"></i>`).join('')}</div></div>
+        return `<div class="up"><div><b>${u.name}</b><span>${upgradeText(u, sel)}</span><div class="pips">${Array.from({ length: MAX_UPGRADE }, (_, i) => `<i class="${i < lv ? 'on' : ''}"></i>`).join('')}</div></div>
           ${lv >= MAX_UPGRADE ? '<em>MAX</em>' : `<button class="btn sm ${save.canAfford(cost) ? 'pri' : 'disabled'}" data-act="upgrade:${u.id}">◈ ${fmt(cost)}</button>`}</div>`;
       }).join('');
     } else if (this.tab === 'armory') {

@@ -34,3 +34,10 @@ export function accelAt(s, h, v, { ab, throttle, brake, pull, climb }) {
   if (brake) a -= 12 + 10 * Math.min(1.5, v / 250);
   return a - G0 * climb;
 }
+
+// seconds for a full circle at full pull with afterburner, starting from cruise speed
+export function circleTime(s, h = 2000) {
+  const dt = 1 / 20, c = { ab: true, throttle: 1, brake: false, pull: 1, climb: 0 }; let v = s.cruise * soundSpeed(h), a = 0, t = 0;
+  while (a < 2 * Math.PI && t < 90) { a += turnRate(s, v) * dt; v += accelAt(s, h, v, c) * dt; t += dt; }
+  return t;
+}

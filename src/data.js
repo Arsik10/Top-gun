@@ -96,7 +96,7 @@ export const JETS = [
   },
   {
     id: 'wraith', name: 'F-22 Talon', tier: 5, role: 'Stealth Fighter', price: 520000,
-    desc: 'Low-observable hunter. Enemies need far longer to lock it.',
+    desc: 'Low-observable hunter that cruises faster than sound. Enemies need far longer to lock it.',
     stats: { mach: [1.21, 2.25], sc: 1.82, cruise: 0.86, g: 9, turn: 33, roll: 240, accel: 32, hp: 180 }, stealth: 1.8,
     gun: G('20mm Rotary', 62, 6, 0.005, 0.012, 480), hard: [6, 2], flares: 16,
   },
@@ -120,7 +120,7 @@ export const JETS = [
   },
   {
     id: 'aquila', name: 'F-15 Aquila', tier: 3, role: 'Air Superiority', price: 98000,
-    desc: 'Huge wing, huge thrust. Climbs like a rocket and carries a full missile load.',
+    desc: 'Huge wing, huge thrust, and the fastest jet in the hangar. Carries a full missile load.',
     stats: { mach: [1.2, 2.5], sc: 0, cruise: 0.8, g: 9, turn: 25.5, roll: 200, accel: 28, hp: 155 },
     gun: G('20mm Rotary', 55, 5.5, 0.006, 0.013, 940), hard: [6, 2], flares: 12,
   },
@@ -150,7 +150,7 @@ export const JETS = [
   },
   {
     id: 'widow', name: 'YF-23 Grey Widow', tier: 5, role: 'Stealth Prototype', price: 640000,
-    desc: 'The prototype that lost the contest but not the argument. Fastest stealth jet in the hangar.',
+    desc: 'The prototype that lost the contest but not the argument. Harder to lock than its rival.',
     stats: { mach: [1.2, 2.2], sc: 1.6, cruise: 0.86, g: 9, turn: 30.5, roll: 220, accel: 32, hp: 180 }, stealth: 1.9,
     gun: G('20mm Rotary', 62, 6, 0.005, 0.012, 500), hard: [6, 2], flares: 16,
   },
@@ -166,13 +166,18 @@ JETS.sort((a, b) => a.tier - b.tier);
 export const JET_BY_ID = Object.fromEntries(JETS.map((j) => [j.id, j]));
 
 export const UPGRADES = [
-  { id: 'engine', name: 'Engine', desc: '+4% top speed & acceleration per level' },
-  { id: 'airframe', name: 'Airframe', desc: '+4% turn & roll rate per level' },
+  { id: 'engine', name: 'Engine', desc: 'More speed, thrust and afterburner time.' },
+  { id: 'airframe', name: 'Airframe', desc: 'Tighter turns and faster rolls, +4% per level.' },
   { id: 'armor', name: 'Armor', desc: '+8% hit points per level' },
   { id: 'avionics', name: 'Avionics', desc: 'Faster locks, longer lock range' },
   { id: 'gun', name: 'Gun', desc: '+6% gun damage, slower overheat' },
 ];
 export const MAX_UPGRADE = 5;
+// what an upgrade does for this particular jet
+export function upgradeText(u, jet) {
+  if (u.id !== 'engine') return u.desc;
+  const { mach, sc } = jet.stats; return `${u.desc} Level ${MAX_UPGRADE}: Mach ${mach[1]}${sc ? ` and supercruise at Mach ${sc}` : ''}.`;
+}
 export function upgradeCost(jet, level) {
   return Math.round(1200 * jet.tier * jet.tier * (level + 1) * 0.9);
 }

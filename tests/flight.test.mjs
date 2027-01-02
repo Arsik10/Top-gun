@@ -1,8 +1,8 @@
 // What each jet can do: real figures at full upgrades, and how speed and turning trade against each other.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { JETS, JET_BY_ID, computeStats, statBars } from '../src/data.js';
-import { soundSpeed, topMach, superMach, turnRate, accelAt } from '../src/flight.js';
+import { JETS, JET_BY_ID, UPGRADES, computeStats, statBars, upgradeText } from '../src/data.js';
+import { soundSpeed, topMach, superMach, turnRate, accelAt, circleTime } from '../src/flight.js';
 
 const at = (id, level) => computeStats(JET_BY_ID[id], { engine: level, airframe: level, armor: level, avionics: level, gun: level });
 const DT = 1 / 30, LEVEL = { ab: false, throttle: 0.72, brake: false, pull: 0, climb: 0 };
@@ -113,4 +113,15 @@ test('no jet ever produces a broken number', () => {
 
 test('hit points and the other upgrades work as before', () => {
   assert.equal(computeStats(JET_BY_ID.kestrel, {}).hp, 192); const s = at('kestrel', 5); near(s.gunDmg, 1.3, 1e-9); near(s.lockRange, 1.25, 1e-9); near(s.lockTime, 0.65, 1e-9);
+});
+
+test('the hangar page tells what the engine upgrade unlocks for this jet', () => {
+  const engine = UPGRADES.find((u) => u.id === 'engine'), text = (id) => upgradeText(engine, JET_BY_ID[id]);
+  assert.match(text('wraith'), /Mach 2\.25/); assert.match(text('wraith'), /supercruise at Mach 1\.82/i);
+  assert.match(text('kestrel'), /Mach 2\.05/); assert.doesNotMatch(text('kestrel'), /supercruise/i);
+  for (const u of UPGRADES) assert.ok(upgradeText(u, JET_BY_ID.kestrel).length > 10, u.id);
+});
+
+test('the full circle time shown in the hangar is the one the jet really flies', () => {
+  for (const id of ['wraith', 'spook', 'sparrow']) for (const l of [0, 5]) near(circleTime(at(id, l)), circle(at(id, l), 2000, { ab: true }), 0.15, id);
 });
