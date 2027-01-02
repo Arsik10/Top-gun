@@ -1,4 +1,4 @@
-// DOM menus: main menu, campaign, modes, special ops, hangar, promo codes, settings, results.
+// DOM menus: main menu, campaign, modes, special ops, hangar, settings, results.
 import { save } from './save.js';
 import { JETS, JET_BY_ID, UPGRADES, MAX_UPGRADE, upgradeCost, upgradeText, statBars, computeStats, WEAPONS, SLOT_A_WEAPONS, SLOT_B_WEAPONS, PAINTS, TRAILS, EMBLEMS, HANGAR_FOR_TIER, DIFFICULTIES, xpForLevel, MAX_LEVEL, GAME_TITLE } from './data.js';
 import { CAMPAIGN, CHAPTERS, SPECIAL, MODES, buildMode, buildSpecial } from './missions.js';
@@ -18,7 +18,7 @@ export class UI {
     this.app = app;
     this.root = $('#ui'); this.toastEl = $('#toast');
     this.screen = 'main'; this.jet = save.s.current; this.tab = 'overview';
-    this.diff = 'veteran'; this.pending = null; this.promoMsg = null;
+    this.diff = 'veteran'; this.pending = null;
     this.root.addEventListener('click', (e) => {
       const el = e.target.closest('[data-act]');
       if (!el || el.classList.contains('disabled')) return;
@@ -26,7 +26,6 @@ export class UI {
       const [act, ...args] = el.dataset.act.split(':');
       if (this[`on_${act}`]) this[`on_${act}`](...args);
     });
-    this.root.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.id === 'promoIn') this.on_redeem(); });
   }
   toast(msg, bad) {
     const t = this.toastEl;
@@ -73,7 +72,6 @@ export class UI {
       case 'special': h = this.vSpecial(); a.showJet(save.s.current, 0.36); break;
       case 'brief': h = this.vBrief(); a.showJet(save.s.current, 0.24); break;
       case 'hangar': h = this.vHangar(); a.showJet(this.jet, -0.06); break;
-      case 'promo': h = this.vPromo(); a.showJet(save.s.current, 0.26); break;
       case 'settings': h = this.vSettings(); a.showJet(save.s.current, 0.3); break;
     }
     const sc = this.root.querySelector('.scroll');
@@ -97,8 +95,7 @@ export class UI {
         <button class="btn big" data-act="go:special">SPECIAL OPS<small>Six operations, both sides</small></button>
         <button class="btn big" data-act="go:modes">BATTLE MODES<small>Dogfight · duel · survival</small></button>
         <button class="btn big" data-act="go:hangar">HANGAR<small>Aircraft · upgrades · armory</small></button>
-        <button class="btn big" data-act="go:promo">PROMO CODE<small>Redeem a code</small></button>
-        <button class="btn big" data-act="go:settings">SETTINGS<small>Controls · graphics · sound</small></button>
+        <button class="btn big wide" data-act="go:settings">SETTINGS<small>Controls · graphics · sound</small></button>
       </div>
       ${this.loadout()}
     </div>`;
@@ -217,15 +214,9 @@ export class UI {
       </div>`;
   }
 
-  vPromo() {
+  activeCheats() {
     const c = save.s.cheats;
-    const active = [c.allJets && 'All aircraft', c.allMissions && 'All missions', c.infinite && 'Infinite credits', c.allGear && 'Full arsenal', c.god && 'Invulnerable', c.ammo && 'Unlimited ammo'].filter(Boolean);
-    return `${this.topbar('PROMO CODE')}<div class="panel brief">
-      <h2>Redeem a code</h2><p>Enter a promo code to unlock rewards.</p>
-      <div class="promo"><input id="promoIn" type="text" maxlength="24" placeholder="ENTER CODE" autocomplete="off" autocapitalize="characters" spellcheck="false"><button class="btn pri" data-act="redeem">REDEEM</button></div>
-      ${this.promoMsg ? `<div class="pmsg ${this.promoMsg.ok ? 'ok' : 'bad'}">${this.promoMsg.ok ? '✔' : '✖'} ${this.promoMsg.msg}</div>` : ''}
-      <div class="active"><span class="lbl">ACTIVE</span> ${active.length ? active.map((a) => `<em>${a}</em>`).join('') : '<i>none</i>'}</div>
-    </div>`;
+    return [c.allJets && 'all aircraft', c.allMissions && 'all missions', c.infinite && 'infinite credits', c.allGear && 'full arsenal', c.god && 'invulnerable', c.ammo && 'unlimited ammo'].filter(Boolean).join(', ');
   }
 
   vSettings() {
@@ -246,13 +237,14 @@ export class UI {
         <div class="fxs">${EFFECTS.map((e) => `<button class="chip ${resolveFx(s)[e.id] ? 'sel' : ''}" data-act="fx:${e.id}" title="${e.desc}">${e.name}</button>`).join('')}${s.fx && Object.keys(s.fx).length ? '<button class="chip" data-act="fx:reset">↺ Reset</button>' : ''}</div></div>
       ${tg('sound', 'Sound', 'Engine, weapons and warnings.')}
       <div class="set"><div><b>Controls (PC)</b><span>S climb, W dive · A/D bank and turn · Q/E barrel roll · Shift afterburner, Ctrl throttle down (manual throttle) · Space gun · F fire weapon · R switch weapon · T target · G flares · B brake · hold V or middle mouse and move the mouse to look around · C camera · Esc pause</span></div></div>
+      ${this.activeCheats() ? `<div class="set"><div><b>Cheats are on</b><span>${this.activeCheats()}</span></div><button class="btn sm" data-act="nocheats">SWITCH OFF</button></div>` : ''}
       <div class="set"><div><b>Reset progress</b><span>Erase all progress and purchases.</span></div><button class="btn sm red" data-act="reset">RESET</button></div>
     </div>`;
   }
 
   // ------------------------------------------------------------ overlays
   showPause() {
-    this.root.className = 'overlay';
+    this.root.className = 'overlay paused';
     this.root.innerHTML = `<div class="panel modal"><h2>PAUSED</h2>
       <button class="btn big pri" data-act="resume">RESUME</button>
       <button class="btn big" data-act="restart">RESTART MISSION</button>
@@ -306,11 +298,11 @@ export class UI {
     if (save.buy(kind + 's', id, item.price)) { sfx.click(); save.jetState(this.jet)[kind] = id; save.store(); } else { sfx.deny(); this.toast('Not enough credits', true); }
     this.render();
   }
-  on_redeem() {
-    const inp = $('#promoIn');
-    this.promoMsg = save.redeem(inp ? inp.value : '');
-    this.promoMsg.ok ? sfx.buy() : sfx.deny();
-    this.render();
+  on_nocheats() { this.app.cheat('NOCHEATS'); }
+  // top-left box that confirms a secret combination
+  cheatBox(title, text, bad) {
+    const el = $('#cheat'); el.innerHTML = `<b>${title}</b><span>${text}</span>`; el.className = 'show' + (bad ? ' bad' : '');
+    clearTimeout(this._ct); this._ct = setTimeout(() => (el.className = ''), 3200);
   }
   on_toggle(k) { sfx.click(); save.s.settings[k] = !save.s.settings[k]; save.store(); this.app.applySettings(); this.render(); }
   on_setv(k, v) { sfx.click(); save.s.settings[k] = isNaN(+v) ? v : +v; save.store(); this.app.applySettings(); this.render(); }

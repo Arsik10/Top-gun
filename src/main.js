@@ -15,6 +15,7 @@ import { gfx, setGfx, filmExposure } from './gfx.js';
 import { Post } from './post.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CAMPAIGN, buildMode, buildSpecial } from './missions.js';
+import { ComboReader } from './cheats.js';
 
 // control check shown in the hangar: one axis at a time, like a pilot before take-off
 const CHECK = [['p', 1], ['p', -1], ['r', 1], ['r', -1], ['y', 1], ['y', -1], ['flap', 1], ['brake', 1], ['open', 1], ['open', 1]], CHECK_T = 1.15, CHECK_REST = 4;
@@ -130,6 +131,7 @@ class App {
     window.addEventListener('keydown', () => sfx.unlock());
     window.addEventListener('resize', () => this.resize());
     document.addEventListener('visibilitychange', () => { if (document.hidden && this.state === 'play') this.pause(); });
+    this.listenForCheats();
     // Android hardware back button (called from the native wrapper)
     window.onAndroidBack = () => {
       if (this.state === 'play') { this.pause(); return 'handled'; }
@@ -145,6 +147,33 @@ class App {
     this.fpsT = 0; this.frames = 0; this.fps = 60;
     const loop = (t) => { requestAnimationFrame(loop); this.frame(t); };
     requestAnimationFrame(loop);
+  }
+
+  // Secret combinations: arrow keys or swipes, on the main menu and the pause screen only.
+  listenForCheats() {
+    const R = new ComboReader(), open = () => this.state === 'pause' || (this.state === 'menu' && this.ui.screen === 'main'), hit = (code) => { if (code) this.cheat(code); };
+    const KEYS = { ArrowUp: 'U', ArrowDown: 'D', ArrowLeft: 'L', ArrowRight: 'R' };
+    window.addEventListener('keydown', (e) => {
+      if (!open() || e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
+      if (KEYS[e.code]) { e.preventDefault(); hit(R.push(KEYS[e.code], performance.now())); } else if (e.key.length === 1) hit(R.type(e.key, performance.now()));
+    });
+    let s = null, eat = false; const opt = { capture: true, passive: true };
+    window.addEventListener('pointerdown', (e) => { eat = false; s = open() && e.isPrimary !== false ? { id: e.pointerId, x: e.clientX, y: e.clientY } : null; }, opt);
+    const end = (e) => {
+      if (!s || e.pointerId !== s.id) return; const dx = e.clientX - s.x, dy = e.clientY - s.y, a = Math.abs(dx), b = Math.abs(dy); s = null;
+      if (Math.max(a, b) < 34 || Math.max(a, b) < 1.5 * Math.min(a, b) || !open()) return;
+      eat = true; hit(R.push(a > b ? (dx > 0 ? 'R' : 'L') : dy > 0 ? 'D' : 'U', performance.now()));
+    };
+    window.addEventListener('pointerup', end, opt); window.addEventListener('pointercancel', () => { s = null; }, opt);
+    window.addEventListener('click', (e) => { if (eat) { eat = false; e.stopPropagation(); e.preventDefault(); } }, true); // a swipe across a button is not a tap
+  }
+  cheat(code) {
+    const g = this.state === 'pause' ? this.game : null;
+    if (code === 'REPAIR' && !g) { sfx.deny(); return this.ui.cheatBox('NOT HERE', 'Pause a mission, then enter it', true); }
+    const r = save.redeem(code); if (code === 'REPAIR') g.repair();
+    r.ok ? sfx.cheat() : sfx.deny();
+    this.ui.cheatBox(!r.ok ? 'NO EFFECT' : r.on ? 'CHEAT ACTIVATED' : 'CHEAT DEACTIVATED', r.msg, !r.ok);
+    if (this.state === 'menu') this.ui.render();
   }
 
   applySettings() {

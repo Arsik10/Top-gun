@@ -114,14 +114,12 @@ export const save = {
   redeem(codeRaw) {
     const code = String(codeRaw || '').trim().toUpperCase().replace(/[\s-]/g, '');
     const def = PROMO_CODES[code];
-    if (!def) return { ok: false, msg: 'Invalid code.' };
-    if (def.once && this.s.usedCodes[code]) return { ok: false, msg: 'Code already redeemed.' };
+    if (!def) return { ok: false, msg: 'Unknown code' };
+    if (def.once && this.s.usedCodes[code]) return { ok: false, msg: 'Already used' };
     def.apply(this.s);
     this.s.usedCodes[code] = true;
     this.store();
-    let msg = def.desc;
-    if (def.toggle) msg += this.s.cheats[def.toggle] ? ' — ON' : ' — OFF';
-    return { ok: true, msg };
+    return { ok: true, msg: def.desc, on: def.toggle ? !!this.s.cheats[def.toggle] : !def.off };
   },
 };
 

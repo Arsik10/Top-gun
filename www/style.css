@@ -103,11 +103,6 @@ p { color: #c3cfd8; line-height: 1.45; margin: 0.4em 0 0.8em; }
 .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(5.2em, 1fr)); gap: 0.4em; }
 .sw { border: 1px solid var(--line); padding: 0.3em; background: rgba(20, 30, 42, 0.8); text-align: center; } .sw i { display: flex; align-items: center; justify-content: center; height: 2em; margin-bottom: 0.25em; font-style: normal; font-size: 1.1em; color: #f4d23c; } .sw span { font-size: 0.64em; color: var(--dim); display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sw.sel { border-color: var(--amber); } .sw.sel span { color: var(--amber); }
-.promo { display: flex; gap: 0.6em; margin: 1em 0; }
-.promo input { flex: 1; min-width: 0; background: rgba(0, 0, 0, 0.45); border: 1px solid var(--line); color: var(--txt); font: inherit; font-weight: 700; letter-spacing: 0.2em; padding: 0.7em 0.9em; text-transform: uppercase; outline: none; user-select: text; -webkit-user-select: text; }
-.promo input:focus { border-color: var(--amber); }
-.pmsg { padding: 0.6em 0.8em; font-weight: 600; margin-bottom: 0.8em; } .pmsg.ok { background: rgba(60, 160, 100, 0.25); color: #8ff0b4; } .pmsg.bad { background: rgba(200, 70, 60, 0.25); color: #ffb0a6; }
-.active em { display: inline-block; font-style: normal; font-size: 0.78em; background: rgba(88, 213, 255, 0.16); color: var(--cyan); padding: 0.2em 0.6em; margin: 0.15em; } .active i { color: var(--dim); }
 .tog { min-width: 4em; padding: 0.45em 0.8em; font-weight: 800; letter-spacing: 0.1em; border: 1px solid var(--line); background: rgba(28, 40, 54, 0.9); color: var(--dim); font-size: 0.82em; }
 .tog.on { background: var(--cyan); color: #06202c; border-color: transparent; }
 .modal { width: min(90%, 30em); max-height: 94%; overflow-y: auto; display: flex; flex-direction: column; gap: 0.55em; text-align: center; touch-action: pan-y; }
@@ -161,3 +156,7 @@ body.easy .tb.tgt { right: calc(18vh + 20px); }
 .set.fx { display: block; }
 .fxs { display: flex; flex-wrap: wrap; gap: 0.35em; margin-top: 0.6em; }
 .fxs .chip { font-size: 0.74em; padding: 0.42em 0.75em; }
+#cheat { position: fixed; left: calc(18px + env(safe-area-inset-left)); top: 18px; z-index: 30; min-width: 13em; padding: 0.6em 1em 0.7em; border-radius: 6px; background: rgba(0, 0, 0, 0.78); border-left: 4px solid #ffb229; color: #fff; opacity: 0; transform: translateX(-16px); transition: opacity 0.18s, transform 0.18s; pointer-events: none; }
+#cheat.show { opacity: 1; transform: none; } #cheat b { display: block; letter-spacing: 0.08em; } #cheat span { font-size: 0.82em; color: #cfd8de; } #cheat.bad { border-color: #ff5a4a; }
+.grid2 .wide { grid-column: 1 / -1; }
+#ui.s-main, #ui.s-main *, #ui.paused, #ui.paused * { touch-action: none; } /* swipes belong to the secret combinations here */

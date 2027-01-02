@@ -52,6 +52,7 @@ export const sfx = {
   warning() { if (!ensure() || throttle('warn', 230)) return; tone(760, 0.1, 0.12, 'sawtooth'); tone(560, 0.1, 0.1, 'sawtooth'); },
   click() { if (!ensure()) return; tone(880, 0.05, 0.08, 'triangle'); },
   buy() { if (!ensure()) return; tone(660, 0.09, 0.1, 'triangle'); setTimeout(() => ctx && tone(990, 0.14, 0.1, 'triangle'), 90); },
+  cheat() { if (!ensure()) return; [784, 1175, 1568].forEach((f, i) => setTimeout(() => ctx && tone(f, 0.14, 0.11, 'square'), i * 75)); },
   deny() { if (!ensure()) return; tone(180, 0.18, 0.12, 'sawtooth'); },
   win() { if (!ensure()) return; [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => ctx && tone(f, 0.3, 0.12, 'triangle'), i * 140)); },
   lose() { if (!ensure()) return; [392, 330, 262].forEach((f, i) => setTimeout(() => ctx && tone(f, 0.4, 0.12, 'triangle'), i * 200)); },

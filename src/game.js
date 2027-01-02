@@ -394,6 +394,11 @@ export class Game {
     if (this.flares.some((f) => !f.alive)) this.flares = this.flares.filter((f) => f.alive);
   }
 
+  repair() { // secret combination REPAIR
+    const p = this.player; if (!p.alive) return;
+    p.hp = p.maxHp; for (const s of p.slots) s.count = s.max; p.flares = p.maxFlares; p.gun.heat = 0; p.gun.over = false; this.boost = 1; this.boostLock = false;
+  }
+
   // ---------- player ----------
   candidates() {
     const p = this.player, sl = p.curSlot(), kind = sl ? sl.def.kind : null;

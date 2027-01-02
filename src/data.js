@@ -276,17 +276,19 @@ export const EMBLEMS = [
   { id: 'skull', name: 'Jolly Roger', price: 8000 },
 ];
 
+// what each secret code does; the combinations that trigger them are in cheats.js
 export const PROMO_CODES = {
   ALLJETS: { desc: 'All aircraft unlocked', apply: (s) => { s.cheats.allJets = true; } },
   ALLMISSIONS: { desc: 'All campaign missions and special operations unlocked', apply: (s) => { s.cheats.allMissions = true; } },
   INFINITECASH: { desc: 'Infinite credits', apply: (s) => { s.cheats.infinite = true; } },
   ARSENAL: { desc: 'All weapons, paints, trails and emblems unlocked', apply: (s) => { s.cheats.allGear = true; } },
   MAXHANGAR: { desc: `Hangar level raised to ${MAX_LEVEL}`, apply: (s) => { s.xp = Math.max(s.xp, xpForLevel(MAX_LEVEL)); } },
-  IRONHIDE: { desc: 'Invulnerability toggled', apply: (s) => { s.cheats.god = !s.cheats.god; }, toggle: 'god' },
-  WINCHESTER: { desc: 'Unlimited ammunition toggled', apply: (s) => { s.cheats.ammo = !s.cheats.ammo; }, toggle: 'ammo' },
+  IRONHIDE: { desc: 'Invulnerability', apply: (s) => { s.cheats.god = !s.cheats.god; }, toggle: 'god' },
+  WINCHESTER: { desc: 'Unlimited ammunition and afterburner', apply: (s) => { s.cheats.ammo = !s.cheats.ammo; }, toggle: 'ammo' },
   TALONMASTER: { desc: 'Everything unlocked', apply: (s) => { Object.assign(s.cheats, { allJets: true, allMissions: true, infinite: true, allGear: true }); s.xp = Math.max(s.xp, xpForLevel(MAX_LEVEL)); } },
   BONUS50K: { desc: '+50,000 credits (one time)', once: true, apply: (s) => { s.credits += 50000; } },
-  NOCHEATS: { desc: 'All cheats switched off', apply: (s) => { s.cheats = {}; } },
+  REPAIR: { desc: 'Repaired, rearmed and refuelled', mission: true, apply: () => {} },
+  NOCHEATS: { desc: 'All cheats switched off', off: true, apply: (s) => { for (const k of Object.keys(s.cheats)) delete s.cheats[k]; } },
 };
 
 export const DIFFICULTIES = [
