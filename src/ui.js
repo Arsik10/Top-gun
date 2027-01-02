@@ -14,6 +14,7 @@ const hex = (n) => '#' + n.toString(16).padStart(6, '0');
 const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V'];
 const stars = (n) => `<span class="stars">${'★'.repeat(n)}<i>${'★'.repeat(3 - n)}</i></span>`;
 
+const plain = (t) => String(t).replace(/[<>&]/g, ''); // text from the friend's device never becomes HTML
 export class UI {
   constructor(app) {
     this.app = app;
@@ -27,6 +28,10 @@ export class UI {
       const [act, ...args] = el.dataset.act.split(':');
       if (this[`on_${act}`]) this[`on_${act}`](...args);
     });
+    // the keyboard of a phone covers the lower half of the screen: lift the field that is being typed into
+    const lift = (y) => { const p = $('#ui .panel'); if (p) p.style.transform = y ? `translateY(${-Math.round(y)}px)` : ''; };
+    this.root.addEventListener('focusin', (e) => { if (e.target.tagName !== 'INPUT' || !this.app.input.isTouch) return; lift(0); const bar = $('#ui .topbar'); lift(Math.max(0, e.target.getBoundingClientRect().top - (bar ? bar.getBoundingClientRect().bottom : 0) - 8)); });
+    this.root.addEventListener('focusout', () => setTimeout(() => { if (!this.root.contains(document.activeElement)) lift(0); }, 120)); // later: a tap on the button beside the field must still hit it
     this.root.addEventListener('keydown', (e) => { if (e.key !== 'Enter') return; if (e.target.id === 'joinCode') this.on_pjoin(); else if (e.target.id === 'callsign') { this.keepName(); e.target.blur(); } });
   }
   toast(msg, bad) {
@@ -295,7 +300,7 @@ export class UI {
     this.root.className = 'overlay';
     this.root.innerHTML = `<div class="panel modal result ${r.win ? 'win' : 'lose'}">
       <div class="tag">${m.name}</div><h2>${title}</h2>
-      ${m.campaign && r.win ? `<div class="bigstars">${stars(r.stars)}</div>` : ''}${!r.win && r.reason && !m.survival ? `<p>${r.reason}</p>` : ''}
+      ${m.campaign && r.win ? `<div class="bigstars">${stars(r.stars)}</div>` : ''}${!r.win && r.reason && !m.survival ? `<p>${plain(r.reason)}</p>` : ''}
       <div class="rs"><div><span>Time</span><b>${mm}:${ss}</b></div><div><span>Air kills</span><b>${r.kills}</b></div><div><span>Ground kills</span><b>${r.ground}</b></div><div><span>Hull</span><b>${Math.round(r.hp * 100)}%</b></div></div>
       <div class="rw">EARNED <b>◈ ${fmt(r.credits)}</b> · <b>${fmt(r.xp)} XP</b></div>
       ${r.leveled ? `<div class="lvup">HANGAR LEVEL ${r.level}! Bonus ◈ ${fmt(r.bonus)} — new gear may be available.</div>` : ''}

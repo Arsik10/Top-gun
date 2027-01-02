@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { JET_BY_ID } from './data.js';
 
 const V = THREE.Vector3, PI2 = Math.PI * 2, clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
-const num = (v, a, b, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, a, b) : d), label = (s, n = 28) => (typeof s === 'string' ? s.slice(0, n) : '');
+const num = (v, a, b, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, a, b) : d), label = (s, n = 28) => (typeof s === 'string' ? s.replace(/[<>&]/g, '').slice(0, n) : ''); // plain text, whatever was sent
 const _q = new THREE.Quaternion();
 
 // reports of one aircraft or missile over time
@@ -107,7 +107,7 @@ export class Coop {
       case 'hud': g.objective = label(ev.o, 200); g.navPoint = Array.isArray(ev.n) ? new V(num(ev.n[0], -1e5, 1e5), num(ev.n[1], -1e5, 1e5), num(ev.n[2], -1e5, 1e5)) : null; g.navLabel = label(ev.l, 16); g.roof = ev.r && g.mission.roof ? g.mission.roof : null; g.wave = num(ev.w, 0, 999); if (ev.p !== g.phaseIdx) { g.phaseIdx = num(ev.p, -1, 99); g.objFlash = 3; } break;
       case 'radio': g.radio(label(ev.t, 200), label(ev.w, 24), true); break;
       case 'flare': if (e && e.isAircraft && e.alive) g.spawnFlare(e); break;
-      case 'flak': if (e && e.alive && this.ids.get(ev.t)) e.show(this.ids.get(ev.t)); break;
+      case 'flak': { const t = this.ids.get(ev.t); if (e && !e.isAircraft && e.alive && t && t.isAircraft) e.show(t); break; }
       case 'boom': this.blast(ev); break;
       case 'aim': if (e && e.alive) g.aimAt(e, true); break;
       case 'put': case 'back': { const a = ev.k === 'put' ? g.player : e; if (!a || !a.isAircraft || (a === e && a.alive) || !Array.isArray(ev.p) || !Array.isArray(ev.q)) break; const q = new THREE.Quaternion(...[0, 1, 2, 3].map((i) => num(ev.q[i], -1, 1))); if (q.lengthSq() < 0.2) q.set(0, 0, 0, 1); a.revive(new V(...[0, 1, 2].map((i) => num(ev.p[i], -1e5, 1e5))), q.normalize(), num(ev.s, 50, 700, 200)); } break;
