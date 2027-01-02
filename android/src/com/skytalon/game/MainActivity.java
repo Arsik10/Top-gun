@@ -13,6 +13,7 @@ import android.webkit.WebViewClient;
 /** Full-screen WebView host. The whole game is bundled in assets/www, so it runs offline. */
 public class MainActivity extends Activity {
     private WebView web;
+    private Nearby nearby;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -39,6 +40,8 @@ public class MainActivity extends Activity {
         web.setVerticalScrollBarEnabled(false);
         web.setHorizontalScrollBarEnabled(false);
         web.setWebViewClient(new WebViewClient());
+        nearby = new Nearby(getApplicationContext());
+        web.addJavascriptInterface(nearby, "Nearby"); // only the bundled game is ever loaded here
         setContentView(web);
         if (state == null) web.loadUrl("file:///android_asset/www/index.html");
         else web.restoreState(state);
@@ -88,6 +91,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        nearby.stop();
         web.destroy();
         super.onDestroy();
     }

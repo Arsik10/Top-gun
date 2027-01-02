@@ -14,7 +14,7 @@ export function cleanCode(t) { const s = String(t || '').toUpperCase().replace(/
 export class HubLink {
   constructor(url) {
     this.kind = 'nearby'; this.onmessage = this.onstate = () => {}; const ws = (this.ws = new WebSocket(url)); ws.binaryType = 'arraybuffer';
-    ws.onopen = () => this.onstate('open'); ws.onclose = () => this.onstate('closed'); ws.onerror = () => {};
+    ws.onopen = () => this.onstate('open'); let over = false; ws.onclose = () => { if (!over) { over = true; this.onstate('closed'); } }; ws.onerror = () => { if (ws.readyState !== 1) ws.onclose(); }; // refused
     ws.onmessage = (e) => { if (e.data instanceof ArrayBuffer) this.onmessage(new Uint8Array(e.data)); };
   }
   send(b) { if (this.ws.readyState === 1 && this.ws.bufferedAmount < 60000) this.ws.send(b); } // a clogged line: skip, newer data follows
@@ -27,7 +27,7 @@ class Mqtt {
     this.url = url; this.out = utf8(topicOut); this.up = false; this.buf = new Uint8Array(0); this.on = on; const ws = (this.ws = new WebSocket(url, 'mqtt')); ws.binaryType = 'arraybuffer';
     ws.onopen = () => { const id = utf8('pgs' + hex(nacl.randomBytes(8))); this.put(0x10, [0, 4, 77, 81, 84, 84, 4, 2, 0, 30, 0, id.length, ...id]); };
     ws.onmessage = (e) => { if (!(e.data instanceof ArrayBuffer)) return; const b = new Uint8Array(this.buf.length + e.data.byteLength); b.set(this.buf); b.set(new Uint8Array(e.data), this.buf.length); this.buf = b; this.parse(topicIn); };
-    ws.onclose = () => this.end(); ws.onerror = () => {};
+    ws.onclose = () => this.end(); ws.onerror = () => { if (ws.readyState !== 1) this.end(); };
     this.late = setTimeout(() => { if (!this.up) this.close(); }, 9000); this.ping = setInterval(() => this.up && this.put(0xc0, []), 20000);
   }
   put(head, body, more) { // fixed header with a variable length, then the body
