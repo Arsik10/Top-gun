@@ -16,8 +16,8 @@ const FULL = 4003; // closing code of Hub.java: two are connected already
 export class HubLink { // url: text, or a function that gives the address for each attempt.  keep: never give up, even if the first attempt fails
   constructor(url, { keep = false } = {}) { this.kind = 'nearby'; this.onmessage = this.onstate = () => {}; this.url = url; this.keep = keep; this.done = false; this.open(); }
   open() {
-    const ws = (this.ws = new WebSocket(typeof this.url === 'function' ? this.url() : this.url)); ws.binaryType = 'arraybuffer'; ws.onopen = () => { this.keep = true; this.onstate('open'); };
-    let over = false; const end = (code) => { if (over || this.done) return; over = true; if (code === FULL) { this.done = true; return this.onstate('full'); } this.onstate('closed'); if (this.keep && !this.done) this.again = setTimeout(() => this.open(), 900); }; // a break: try again until somebody closes this link
+    const ws = (this.ws = new WebSocket(typeof this.url === 'function' ? this.url() : this.url)); ws.binaryType = 'arraybuffer'; let stood = false; ws.onopen = () => { stood = true; this.onstate('open'); };
+    let over = false; const end = (code) => { if (over || this.done) return; over = true; if (code !== FULL) this.keep = this.keep || stood; else if (!this.keep) this.done = true; this.onstate(code === FULL ? 'full' : 'closed'); if (this.keep && !this.done) this.again = setTimeout(() => this.open(), 900); }; // a break: try again until somebody closes this link
     ws.onclose = (e) => end(e && e.code); ws.onerror = () => { if (ws.readyState !== 1) setTimeout(() => end(0), 50); }; // refused; the closing code, if there is one, comes right after
     ws.onmessage = (e) => { if (e.data instanceof ArrayBuffer) this.onmessage(new Uint8Array(e.data)); };
   }

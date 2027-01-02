@@ -22,6 +22,10 @@ export class Coop {
   // both devices: a mission is about to be built
   begin(epoch) { this.session.epoch = epoch; this.g = null; this.early = []; this.waiting = true; this.since = this.now; this.off = null; this.jit = 0; this.sentAt = -1e9; this.ids = new Map(); this.nextId = 1; this.shotId = 1; this.hits = new Map(); this.ghosts = new Map(); this.hudSent = ''; this.hudAt = -1e9; this.hullAt = 0; }
   attach(g) { this.g = g; if (!this.host) this.tell({ k: 'ready' }); for (const ev of this.early.splice(0)) this.event(ev); }
+  enter(g) { // host: the friend joins a battle that is already running
+    for (const u of [...g.aircraft, ...g.grounds]) u.nid = 0; for (const m of g.missiles) m.id = 0; g.net = this;
+    const b = g.behind(g.player), m = g.addMate(this.mate, { x: b.pos.x, y: b.pos.y, z: b.pos.z, heading: 0, speed: b.speed }); m.revive(b.pos, b.path, b.speed); this.attach(g); this.put('put', m);
+  }
   detach(g) { if (this.g === g) { this.g = null; this.session.epoch = 0; this.early = []; } } // not if the next mission has begun already
   tell(ev) { ev.e = this.session.epoch; this.session.push(ev); }
   name(e) { e.nid = this.nextId++; this.ids.set(e.nid, e); return e.nid; }
@@ -49,8 +53,8 @@ export class Coop {
   after() {
     const g = this.g, t = this.now; if (!g) return;
     if (this.host) {
-      for (const a of g.aircraft) if (!a.nid && !a.removed) { const i = this.name(a), at = { x: +a.pos.x.toFixed(1), y: +a.pos.y.toFixed(1), z: +a.pos.z.toFixed(1), h: +Math.atan2(a.fwd.x, -a.fwd.z).toFixed(3) }; if (a.isMate) this.tell({ k: 'you', i }); else this.tell({ k: 'new', i, ...(a.isPlayer ? { w: 'pilot' } : a.born), ...at }); }
-      for (const u of g.grounds) if (!u.nid) { const i = this.name(u); u.told = u.hp; this.tell({ k: 'new', i, ...u.born, o: u.objective ? 1 : 0 }); if (!u.alive) this.tell({ k: 'kill', i, b: 0 }); }
+      for (const a of g.aircraft) if (!a.nid && a.alive) { const i = this.name(a), at = { x: +a.pos.x.toFixed(1), y: +a.pos.y.toFixed(1), z: +a.pos.z.toFixed(1), h: +Math.atan2(a.fwd.x, -a.fwd.z).toFixed(3) }; if (a.isMate) this.tell({ k: 'you', i }); else this.tell({ k: 'new', i, ...(a.isPlayer ? { w: 'pilot' } : a.born), ...at }); }
+      for (const u of g.grounds) if (!u.nid) { const i = this.name(u); u.told = u.maxHp; this.tell({ k: 'new', i, ...u.born, o: u.objective ? 1 : 0 }); if (!u.alive) this.tell({ k: 'kill', i, b: 0 }); }
       if (t - this.hullAt > 300) { this.hullAt = t; for (const u of g.grounds) if (u.alive && u.told !== u.hp) { u.told = u.hp; this.tell({ k: 'hull', i: u.nid, h: Math.round(u.hp) }); } }
       const n = g.navPoint, hud = { k: 'hud', o: g.objective, n: n ? [Math.round(n.x), Math.round(n.y), Math.round(n.z)] : 0, l: g.navLabel || '', r: g.roof ? 1 : 0, p: g.phaseIdx, w: g.wave }, s = JSON.stringify(hud); if (s !== this.hudSent && (t - this.hudAt > 450 || this.phaseSent !== g.phaseIdx)) { this.hudSent = s; this.hudAt = t; this.phaseSent = g.phaseIdx; this.tell(hud); }
       if (this.waiting && t - this.since > 25000) this.waiting = false; // the friend's device never got there: go on alone
@@ -72,7 +76,9 @@ export class Coop {
   ended(win, reason) { if (this.host) this.tell({ k: 'end', w: win ? 1 : 0, r: reason || '' }); }
   flak(u, t) { if (this.host && t && t.nid && u.nid) this.tell({ k: 'flak', i: u.nid, t: t.nid }); }
   aim(e) { if (this.host && e.nid) this.tell({ k: 'aim', i: e.nid }); }
-  back(a) { if (this.host) this.tell({ k: 'back', i: a.nid, p: a.pos.toArray().map((v) => +v.toFixed(1)), q: a.path.toArray().map((v) => +v.toFixed(4)), s: +a.speed.toFixed(1) }); }
+  repaired() { if (!this.host) this.tell({ k: 'fix' }); }
+  back(a) { if (this.host) this.put('back', a); }
+  put(k, a) { this.tell({ k, i: a.nid, p: a.pos.toArray().map((v) => +v.toFixed(1)), q: a.path.toArray().map((v) => +v.toFixed(4)), s: +a.speed.toFixed(1) }); }
 
   // ---------- news from the other device
   event(ev) {
@@ -86,6 +92,7 @@ export class Coop {
       case 'hit': { const e = this.ids.get(ev.i); if (e && e.alive && e.team === 1) { this.applying = false; e.damage(num(ev.d, 0, 5000), m, m.pos); if (e.isAircraft && e.ai && Math.random() < 0.3) e.jinkT = 1.6; } break; }
       case 'down': if (m.alive) { this.applying = false; m.crashed = true; m.kill(m.lastHitBy, true); } break;
       case 'flare': if (m.alive) g.spawnFlare(m); break;
+      case 'fix': if (m.alive) m.hp = m.maxHp; break;
       case 'boom': this.blast(ev); break;
     }
   }
@@ -103,7 +110,7 @@ export class Coop {
       case 'flak': if (e && e.alive && this.ids.get(ev.t)) e.show(this.ids.get(ev.t)); break;
       case 'boom': this.blast(ev); break;
       case 'aim': if (e && e.alive) g.aimAt(e, true); break;
-      case 'back': if (e && e.isAircraft && !e.alive && Array.isArray(ev.p) && Array.isArray(ev.q)) { const q = new THREE.Quaternion(...[0, 1, 2, 3].map((i) => num(ev.q[i], -1, 1))); if (q.lengthSq() < 0.2) q.set(0, 0, 0, 1); e.revive(new V(...[0, 1, 2].map((i) => num(ev.p[i], -1e5, 1e5))), q.normalize(), num(ev.s, 50, 700, 200)); } break;
+      case 'put': case 'back': { const a = ev.k === 'put' ? g.player : e; if (!a || !a.isAircraft || (a === e && a.alive) || !Array.isArray(ev.p) || !Array.isArray(ev.q)) break; const q = new THREE.Quaternion(...[0, 1, 2, 3].map((i) => num(ev.q[i], -1, 1))); if (q.lengthSq() < 0.2) q.set(0, 0, 0, 1); a.revive(new V(...[0, 1, 2].map((i) => num(ev.p[i], -1e5, 1e5))), q.normalize(), num(ev.s, 50, 700, 200)); } break;
       case 'end': g.end(!!ev.w, label(ev.r, 80)); break;
     }
   }

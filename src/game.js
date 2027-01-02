@@ -354,7 +354,7 @@ export class Game {
     const fx = this.fx;
     for (const m of this.missiles) {
       const d = m.def;
-      m.life += dt; if (m.ghost) this.net.fly(m, dt);
+      m.life += dt; if (m.ghost) { if (this.net) this.net.fly(m, dt); }
       else {
       if (m.life < (d.burn || 1.5)) m.speed = Math.min(m.vmax, m.speed + 420 * dt); else m.speed -= 45 * dt;
       let t = m.target;
@@ -434,7 +434,7 @@ export class Game {
 
   repair() { // secret combination REPAIR
     const p = this.player; if (!p.alive) return;
-    p.hp = p.maxHp; for (const s of p.slots) s.count = s.max; p.flares = p.maxFlares; p.gun.heat = 0; p.gun.over = false; this.boost = 1; this.boostLock = false;
+    p.hp = p.maxHp; for (const s of p.slots) s.count = s.max; p.flares = p.maxFlares; p.gun.heat = 0; p.gun.over = false; this.boost = 1; this.boostLock = false; if (this.net) this.net.repaired();
   }
 
   // ---------- player ----------
@@ -523,7 +523,7 @@ export class Game {
       return;
     }
     const p = this.player, ph = this.mission.phases[this.phaseIdx]; if (ph && ph.nav) this.navPoint = ph.nav(this, p);
-    if (this.mate) { this.trackPilots(dt); this.bounds(dt); }
+    this.trackPilots(dt); if (this.mate) this.bounds(dt);
     if (this.guest) return; // the rest is the host's business
     this.phaseTime += dt;
     if (!this.pilots.some((q) => q.alive)) return this.end(false, this.mate ? 'You were both shot down.' : p.crashed ? 'You crashed.' : 'You were shot down.');
@@ -549,11 +549,11 @@ export class Game {
       q.trace.push({ pos: q.pos.clone(), path: q.path.clone(), speed: q.speed }); if (q.trace.length > 14) q.trace.shift();
     }
   }
+  behind(q) { const s = q.trace[Math.max(0, q.trace.length - 11)] || q, pos = s.pos.clone(); pos.y = Math.max(pos.y + 40, this.world.surfaceAt(pos.x, pos.z) + 150); return { pos, path: s.path.clone(), speed: clamp(s.speed, 170, 320) }; } // where that pilot was five seconds ago: free of rock
   bringBack() {
     for (const q of this.pilots) {
       const other = q === this.player ? this.mate : this.player; if (q.alive || q.downT > 0 || !other.alive) continue;
-      const s = other.trace[Math.max(0, other.trace.length - 11)] || { pos: other.pos, path: other.path, speed: other.speed }, pos = s.pos.clone(); pos.y = Math.max(pos.y + 40, this.world.surfaceAt(pos.x, pos.z) + 150); // where the friend was five seconds ago: free of rock
-      q.revive(pos, s.path, clamp(s.speed, 170, 320)); this.net.back(q); this.say(q.isPlayer ? 'You are back' : `${q.name} is back`, 'good');
+      const s = this.behind(other); q.revive(s.pos, s.path, s.speed); this.net.back(q); this.say(q.isPlayer ? 'You are back' : `${q.name} is back`, 'good');
     }
   }
 

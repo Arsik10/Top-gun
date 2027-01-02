@@ -165,7 +165,7 @@ export class UI {
     let h = '';
     if (P.on) {
       const l = P.session.line, how = { nearby: 'Nearby', internet: 'Over the internet', direct: 'Direct connection' }[l.kind] || '';
-      h = `<h2>Your party</h2><div class="pilots">${card(P.callsign, save.s.current, true)}${card(P.mate.name, P.mate.jet, false)}</div><div class="line">${how}${l.rtt ? ` · ${l.rtt} ms` : ''}</div>${err}
+      h = `<h2>Your party</h2><div class="pilots">${card(P.callsign, save.s.current, true)}${card(P.mate.name, P.mate.jet, false)}</div><div class="line${P.quiet ? ' bad' : ''}">${P.quiet ? `No signal from ${P.mate.name} …` : `${how}${l.rtt ? ` · ${l.rtt} ms` : ''}`}</div>${err}
         ${P.host ? '<p>Pick a mission. It starts on both devices.</p><div class="btns"><button class="btn pri big" data-act="go:campaign">CAMPAIGN</button><button class="btn pri big" data-act="go:special">SPECIAL OPS</button></div>' : `<p class="wait"><b>${P.mate.name}</b> picks the mission. It starts by itself.</p>`}
         <div class="btns"><button class="btn" data-act="go:hangar">HANGAR</button><button class="btn red" data-act="pleave">LEAVE PARTY</button></div>`;
     } else if (P.state === 'hosting') {
@@ -173,7 +173,7 @@ export class UI {
       h = `<h2>Waiting for your friend</h2>${P.request ? `<div class="ask"><b>${P.request.name}</b> nearby wants to join. <button class="btn pri" data-act="panswer:1">ACCEPT</button><button class="btn" data-act="panswer:0">DECLINE</button></div>` : ''}${err}
         <div class="code">${P.code.slice(0, 3)}<i></i>${P.code.slice(3)}</div><p>${s === 'open' ? 'Anywhere: your friend types this code under PLAY TOGETHER.' : 'Connecting to the internet for the party code …'}</p>
         ${P.canNearby ? `<p>Same Wi-Fi or hotspot: your friend's phone shows this party by itself.${P.addresses.length ? ` On a PC they type <b>${P.addresses[0]}</b>.` : ''}</p>` : ''}<div class="btns"><button class="btn" data-act="pleave">CANCEL</button></div>`;
-    } else if (P.state === 'joining') h = `<h2>Joining ${P.what} …</h2><p>${P.code ? 'Looking for the host over the internet.' : 'The host has to accept you.'}</p><div class="btns"><button class="btn" data-act="pleave">CANCEL</button></div>`;
+    } else if (P.state === 'joining') h = `<h2>${P.back ? `Connection lost. Returning to ${P.way.what} …` : `Joining ${P.way.what} …`}</h2><p>${P.hint}</p><div class="btns"><button class="btn" data-act="pleave">CANCEL</button></div>`;
     else h = `<h2>Play together</h2><p>Fly the campaign and the special operations with a friend: nearby without internet, or from anywhere with a party code.</p>${err}
         <div class="prow"><span class="lbl">YOUR CALL SIGN</span><input id="callsign" type="text" maxlength="12" value="${cleanName(P.callsign)}" autocomplete="off" spellcheck="false"></div>
         <div class="btns"><button class="btn pri big" data-act="phost">HOST A PARTY<small>Your friend joins you</small></button></div>
@@ -314,6 +314,7 @@ export class UI {
   on_launch() { sfx.click(); this.begin(this.pending); }
   begin(m) { // alone, or for both when hosting a party
     const P = this.app.party; if (!P.on) return this.app.startMission(m); if (!P.host) return this.toast(`${P.mate.name} picks the mission`, true);
+    if (P.quiet) return this.toast(`${P.mate.name} does not answer. Wait for the signal, or leave the party.`, true);
     if (!m.desc) return this.toast('Battle modes are for one pilot. Leave the party to fly them.', true); P.launch(m.desc);
   }
   on_resume() { sfx.click(); this.app.resume(); }

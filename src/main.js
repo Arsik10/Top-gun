@@ -230,7 +230,7 @@ class App {
     this.ui.hide();
     this.input.reset();
     save.s.stats.sorties++; save.store();
-    this.game = new Game(def, save, (r) => this.finish(r), this.renderer, net);
+    this.ui.toast(''); this.game = new Game(def, save, (r) => this.finish(r), this.renderer, net);
     this.game.resize(window.innerWidth, window.innerHeight);
     this.state = 'play';
     this.updateControlsVisibility();

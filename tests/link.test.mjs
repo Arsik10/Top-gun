@@ -61,6 +61,11 @@ test('a full hub says so', async () => {
   const { wsServer } = await import('./netkit.mjs'), s = await wsServer((c) => c.end(4003)); const states = [], a = new HubLink(s.url); a.onstate = (q) => states.push(q); assert.ok(await until(() => states.at(-1) === 'full'), String(states)); await new Promise((r) => setTimeout(r, 1300)); assert.equal(states.at(-1), 'full', 'and is not asked again'); a.close(); await s.stop();
 });
 
+test('a link that had stood keeps knocking while its old place is still taken', async () => {
+  const { wsServer } = await import('./netkit.mjs'); let n = 0; const s = await wsServer((c) => { n++; if (n === 1) setTimeout(() => c.close(), 100); else if (n < 4) c.end(4003); }), states = [], a = new HubLink(s.url); a.onstate = (q) => states.push(q);
+  assert.ok(await until(() => n === 4 && states.at(-1) === 'open', 6000), `${n} ${states}`); await new Promise((r) => setTimeout(r, 1200)); assert.equal(n, 4, 'then it rests'); a.close(); await s.stop();
+});
+
 test('a relay connection that has gone deaf is noticed and replaced', async () => {
   const k = await broker(), o = { code: 'CCCCCC', urls: [k.url], pingEvery: 120 }, a = new RelayLink({ ...o, host: true }), states = []; a.onstate = (s) => states.push(s); assert.ok(await until(() => states.at(-1) === 'open')); await new Promise((r) => setTimeout(r, 700)); assert.deepEqual(states, ['open'], 'an idle line is left alone');
   k.mood.deaf = true; assert.ok(await until(() => states.at(-1) === 'closed', 3000), 'noticed'); k.mood.deaf = false; assert.ok(await until(() => states.at(-1) === 'open', 12000), 'replaced'); a.close(); await k.stop();
