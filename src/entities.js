@@ -18,6 +18,8 @@ export class Aircraft {
   constructor(g, o) {
     this.g = g; this.isAircraft = true;
     this.kind = o.kind || 'fighter'; this.team = o.team; this.isPlayer = !!o.isPlayer;
+    this.isMate = !!o.isMate; this.isPilot = this.isPlayer || this.isMate; // the friend in co-op
+    this.remote = o.remote || null; this.nid = 0; this.pull = 0; this.god = false; // remote: reports from the device that flies it
     this.name = o.name || 'Bandit'; this.jet = o.jet; this.stats = o.stats;
     this.pos = new V(o.x, o.y, o.z); this.aim = this.pos;
     this.quat = new THREE.Quaternion().setFromAxisAngle(Y, -(o.heading || 0));
@@ -107,6 +109,7 @@ export class Aircraft {
 
   update(dt) {
     if (!this.alive) return this.updateDying(dt);
+    if (this.remote) return this.updateRemote(dt);
     const g = this.g, s = this.stats, inp = this.input, fx = g.fx, arcade = this.arcade && !this.ai;
     const k = 1 - Math.exp(-dt * 5.5);
     this.cp += (clamp(inp.pitch, -1, 1) - this.cp) * k;
@@ -162,8 +165,29 @@ export class Aircraft {
     this.updateLock(dt);
     if (this.kind === 'bomber') this.updateTurret(dt);
     if (this.jinkT > 0) this.jinkT -= dt;
-
-    // visuals
+    this.draw(dt);
+  }
+  // flown on the friend's device (or, for the guest, by the host): position and attitude come from its reports
+  updateRemote(dt) {
+    _f.copy(this.fwd); const b0 = this.bank, s = this.stats, P = this.pose;
+    if (this.g.net.follow(this)) {
+      this.quat.copy(this.path).multiply(_q.setFromAxisAngle(Z, -this.bank)); this.axes(); this.vel.copy(this.fwd).multiplyScalar(this.speed); this.mach = this.speed / soundSpeed(this.pos.y);
+      const k = Math.min(1, dt * 6), roll = wrap(this.bank - b0) / Math.max(dt, 1e-3), turn = _f.angleTo(this.fwd) / Math.max(dt, 1e-3);
+      P.p += (this.pull - P.p) * k; P.r += (clamp(roll / s.roll, -1, 1) - P.r) * k; P.y = 0; this.gload += ((turn * this.speed) / 9.81 * Math.sign(this.pull || 1) - this.gload) * k;
+    }
+    if (this.gun) { if (this.input.gun) this.fireGun(dt); else this.gun.acc = Math.min(1, this.gun.acc + dt * this.gun.def.rof); }
+    if (this.flareCd > 0) this.flareCd -= dt; if (this.jinkT > 0) this.jinkT -= dt; this.throttle += ((this.ab ? 1 : 0.72) - this.throttle) * Math.min(1, dt * 3);
+    this.draw(dt);
+  }
+  // back in the air after being shot down (co-op)
+  revive(pos, path, speed) {
+    this.pos.copy(pos); this.path.copy(path); this.quat.copy(path); this.bank = this.rollV = this.cp = this.cr = this.cy = 0; this.speed = speed; this.axes(); this.vel.copy(this.fwd).multiplyScalar(speed);
+    this.hp = this.maxHp; this.alive = true; this.dying = 0; this.crashed = false; this.exposed = 0; this.lastHitBy = null; this.lockT = 0; this.locked = false; this.vapour = [null, null];
+    for (const s of this.slots) { s.count = s.max; s.cd = 0; } this.flares = this.maxFlares; if (this.gun) { this.gun.heat = 0; this.gun.over = false; } if (this.remote) this.remote.s.length = 0;
+    if (this.removed) { this.removed = false; this.g.scene.add(this.mesh); } this.mesh.visible = true; this.mesh.position.copy(pos); this.mesh.quaternion.copy(path);
+  }
+  draw(dt) {
+    const g = this.g, s = this.stats, inp = this.input, fx = g.fx;
     this.mesh.position.copy(this.pos); this.mesh.quaternion.copy(this.quat);
     const rig = this.mesh.rig;
     if (rig.swing) { this.sweep += (clamp((this.speed - 130) / 170, 0, 1) * 46 - this.sweep) * Math.min(1, dt * 1.5); setSweep(this.mesh, this.sweep); }
@@ -218,13 +242,13 @@ export class Aircraft {
   }
 
   damage(d, src) {
-    if (!this.alive) return;
-    if (this.isPlayer) { if (this.g.cheats.god) return; d *= this.g.dmgMul; }
-    else if (this.kind !== 'fighter' && !(src && src.isPlayer)) d *= 0.3; // heavies shrug off AI fire so the player decides the outcome
+    if (!this.alive || (this.g.net && this.g.net.hit(this, d, src))) return;
+    if (this.isPilot) { if (this.isMate ? this.god : this.g.cheats.god) return; d *= this.g.dmgMul; }
+    else if (this.kind !== 'fighter' && !(src && src.isPilot)) d *= 0.3; // heavies shrug off AI fire so the player decides the outcome
     this.hp -= d;
     if (src) this.lastHitBy = src;
     this.jinkT = 1.6;
-    if (this.isPlayer) this.g.onPlayerHit(d);
+    if (this.isPlayer) this.g.onPlayerHit(d); else if (this.isMate) this.g.net.hurt(this, d);
     else if (this.ai && this.kind === 'fighter' && src && src.isAircraft && src.team !== this.team && src.alive && Math.random() < 0.35) { this.ai.target = src; this.ai.think = 4; }
     if (this.hp <= 0) this.kill(src);
   }
@@ -235,6 +259,7 @@ export class Aircraft {
     this.spin = Math.random() < 0.5 ? 1 : -1;
     this.g.boom(this.pos, this.kind === 'fighter' ? 1.3 : 2.4);
     if (crash) this.remove();
+    if (this.g.net) this.g.net.killed(this, src || this.lastHitBy, crash);
     this.g.onKill(this, src || this.lastHitBy, crash);
   }
 
@@ -260,9 +285,9 @@ export class Aircraft {
       const sp = d.spread;
       const vx = dir.x + (Math.random() - 0.5) * 2 * sp, vy = dir.y + (Math.random() - 0.5) * 2 * sp, vz = dir.z + (Math.random() - 0.5) * 2 * sp;
       const bs = BULLET_SPEED + this.speed;
-      g.bullets.add(_v.x, _v.y, _v.z, vx * bs, vy * bs, vz * bs, 1.5, d.dmg * this.stats.gunDmg * (this.isPlayer ? 0.5 : 0.3), this.team, this);
+      g.bullets.add(_v.x, _v.y, _v.z, vx * bs, vy * bs, vz * bs, 1.5, this.remote ? 0 : d.dmg * this.stats.gunDmg * (this.isPlayer ? 0.5 : 0.3), this.team, this); // the other device decides what it hits
       if (!unlimited) gn.ammo--;
-      gn.heat += d.heat * this.stats.gunHeat * 0.5;
+      if (!this.remote) gn.heat += d.heat * this.stats.gunHeat * 0.5;
     }
     if (gn.heat >= 1) { gn.heat = 1; gn.over = true; }
     if (this.isPlayer) { sfx.gun(); g.shake = Math.max(g.shake, 0.06); }
@@ -382,6 +407,7 @@ export class GroundUnit {
         if (!t || (g.roof && !g.alarm && t.exposed < EXPOSED)) { this.bcd = 0.8; return; }
         if (this.burst <= 0) this.burst = 9;
         this.burst--;
+        if (g.net && this.burst === 8) g.net.flak(this, t);
         this.bcd = this.burst <= 0 ? 2.6 - this.skill + Math.random() : 0.1;
         _v.subVectors(t.pos, this.aim);
         const dist = _v.length(), tt = dist / 850;
@@ -394,8 +420,10 @@ export class GroundUnit {
       }
     }
   }
+  // the host's guns fired: show the burst (guest in co-op)
+  show(t) { const g = this.g; for (let i = 0; i < 9; i++) g.after(i * 0.1, () => { if (!this.alive || !t.alive) return; _v.subVectors(t.pos, this.aim); const d = _v.length(), er = d * 0.05; _v.addScaledVector(t.vel, d / 850); _v.x += (Math.random() - 0.5) * er; _v.y += (Math.random() - 0.5) * er; _v.z += (Math.random() - 0.5) * er; if (Math.random() < 0.25) { _v2.copy(this.aim).add(_v); g.fx.flak(_v2); } _v.normalize().multiplyScalar(850); g.bullets.add(this.aim.x, this.aim.y + 4, this.aim.z, _v.x, _v.y, _v.z, 3, 0, this.team, this); }); }
   damage(d, src) {
-    if (!this.alive) return;
+    if (!this.alive || (this.g.net && this.g.net.hit(this, d, src))) return;
     this.hp -= d;
     if (this.hp <= 0) this.kill(src);
   }
@@ -407,6 +435,7 @@ export class GroundUnit {
     this.mesh.scale.y = 0.35;
     this.mesh.traverse((o) => { if (o.material) { o.material = WRECK; } });
     g.smokers.push({ pos: this.aim.clone(), t: 30, size: this.radius > 20 ? 30 : 16 });
+    if (g.net) g.net.killed(this, src, false);
     g.onKill(this, src, false);
   }
 }

@@ -190,15 +190,15 @@ function intercept(o) {
 const craterAt = (r, deg) => { const a = (deg * Math.PI) / 180; return [CRATER.x + Math.sin(a) * r, CRATER.z + Math.cos(a) * r]; }; // 0 degrees = the side the gorge comes from
 const fromCrater = (p) => Math.hypot(p.x - CRATER.x, p.z - CRATER.z);
 function buildCrater(g, team, o) {
-  const v = g.vars, base = (v.base = craterBase()), put = (kind, r, deg, skill) => { const [x, z] = craterAt(r, deg); return g.addGround(kind, team, x, z, { exact: true, skill, rot: ((deg + 180) * Math.PI) / 180 }); };
-  g.scene.add(base.group); g.world.baseGlow.value = 1;
-  v.core = g.addGround('core', team, CRATER.x, CRATER.z, { exact: true, rot: 0, hpMul: o.hpMul, essential: o.essential }); v.core.mesh.scale.setScalar(1.35); v.core.radius = 38;
+  const v = g.vars, put = (kind, r, deg, skill) => { const [x, z] = craterAt(r, deg); return g.addGround(kind, team, x, z, { exact: true, skill, rot: ((deg + 180) * Math.PI) / 180 }); };
+  v.core = g.addGround('core', team, CRATER.x, CRATER.z, { exact: true, rot: 0, hpMul: o.hpMul, essential: o.essential }); v.core.mesh.scale.setScalar(1.35); v.core.radius = 38; Object.assign(v.core.born, { c: 1.35, v: 38 });
   v.stores = [put('fuel', 290, 24), put('fuel', 290, 336), put('radar', 280, 180)];
   for (const [deg, kind] of o.rim) put(kind, rimRadius((deg * Math.PI) / 180), deg, o.skill);
-  for (const pos of base.steam) g.smokers.push({ pos, t: Infinity, size: 15, steam: true });
   g.strikeTop = CRATER.rim + 800; // attackers come in above the rim and dive
   g.focus.set(CRATER.x, 2400, CRATER.z);
 }
+// towers, halls and lights
+function craterDecor(g) { const base = (g.vars.base = craterBase()); g.vars.stores = []; g.scene.add(base.group); g.world.baseGlow.value = 1; for (const pos of base.steam) g.smokers.push({ pos, t: Infinity, size: 15, steam: true }); }
 // the bunker goes up: lights out, one explosion after another
 function blowCrater(g) {
   const v = g.vars; v.base.off(); g.world.baseGlow.value = 0; g.smokers = g.smokers.filter((q) => !q.steam);
@@ -212,7 +212,7 @@ function gorgeStrike(o) {
   const z0 = 15500, dc = (z) => (canyonCenter(z - 50) - canyonCenter(z + 50)) / 100;
   const [rx, rz] = craterAt(rimRadius(0), 0), rim = { x: rx, y: volcano(rx, rz, 950) + 130, z: rz };
   return {
-    ...o, map: 'canyon', type: 'Low-Level Strike', start: { x: canyonCenter(z0), y: 420, z: z0, heading: Math.atan2(dc(z0), 1), speed: 210 },
+    ...o, map: 'canyon', type: 'Low-Level Strike', start: { x: canyonCenter(z0), y: 420, z: z0, heading: Math.atan2(dc(z0), 1), speed: 210 }, roof: roofAt, decor: craterDecor,
     setup(g) {
       for (let z = 11000; z > CRATER.z + 5500; z -= 3600) for (const side of [1, -1]) g.addGround('sam', 1, canyonCenter(z) + side * 1500, z, { exact: true, skill: o.skill });
       buildCrater(g, 1, { hpMul: o.coreHp || 1, skill: o.skill, rim: [[40, 'sam'], [320, 'sam'], [120, 'sam'], [240, 'sam'], [75, 'aaa'], [285, 'aaa'], [180, 'aaa']] });
@@ -232,7 +232,7 @@ function gorgeStrike(o) {
       },
       {
         obj: (g) => `Dive into the crater and destroy the Command Core  ·  ${Math.round((g.vars.core.hp / g.vars.core.maxHp) * 100)}%`,
-        start(g) { g.alarm = true; g.radio('You are over it. Dive! One pass, make it count.'); g.navPoint = null; const p = g.player, i = p.slots.findIndex((s) => s.count > 0 && ['agm', 'bomb', 'rocket'].includes(s.def.kind)); if (i >= 0) p.slot = i; p.target = g.vars.core; p.lockT = 0; },
+        start(g) { g.alarm = true; g.radio('You are over it. Dive! One pass, make it count.'); g.navPoint = null; g.aimAt(g.vars.core); },
         check: (g) => !g.vars.core.alive,
       },
       {
@@ -252,7 +252,7 @@ function gorgeStrike(o) {
 // Reverse of the gorge strike: you defend the base.
 function gorgeDefence(o) {
   return {
-    ...o, map: 'canyon', type: 'Point Defence', start: { x: CRATER.x + 600, y: 2400, z: CRATER.z + 2500, heading: Math.PI },
+    ...o, map: 'canyon', type: 'Point Defence', start: { x: CRATER.x + 600, y: 2400, z: CRATER.z + 2500, heading: Math.PI }, decor: craterDecor,
     setup(g) {
       buildCrater(g, 0, { hpMul: 3, essential: true, skill: 0.3, rim: [[60, 'sam'], [300, 'sam'], [180, 'aaa']] });
       if (o.allies) g.addWing(0, o.allies, o.tier, CRATER.x - 400, 2500, CRATER.z + 2800, Math.PI, 0.45);

@@ -1,0 +1,6 @@
+// An average player, as source text to run inside the page: points the stick at the enemy, fires what is ready, drops flares late, pulls up when told.
+exports.source = `window.pilot = (g, N, mem) => { const cl = (x) => Math.max(-1, Math.min(1, x)), q = g.player, c = { ...N }, t = q.target; if (!q.alive) return c; const v = (mem.v = mem.v || q.pos.clone()); mem.cd = (mem.cd || 0) - 1 / 30;
+  if (t && t.alive) { const dist = t.pos.distanceTo(q.pos); if (dist < 1500 && t.isAircraft) g.leadPoint(q, t, v); else v.copy(t.pos); v.sub(q.pos).normalize().applyQuaternion(q.path.clone().invert()); const a = Math.atan2(v.x, -v.z), e = Math.asin(v.y), off = Math.acos(Math.max(-1, Math.min(1, -v.z)));
+    c.roll = cl(a * 7); c.pitch = cl((Math.abs(a) > 2 ? 0.25 : e) * 7); c.gun = t.isAircraft ? dist < 1300 && off < 0.16 && !q.gun.over : dist < 900 && off < 0.08; c.boost = (off > 0.6 || dist > 2500) && g.boost > 0.05; if (q.locked && mem.cd <= 0) { c.firePressed = c.fireHeld = true; mem.cd = 2.5; } }
+  if (q.threat && q.incoming && q.threat.pos.distanceTo(q.pos) < 1300 && q.flareCd <= 0 && Math.random() < 0.05) c.flare = true;
+  if (g.pullUp()) mem.up = 0.8; if ((mem.up = (mem.up || 0) - 1 / 30) > 0) { c.roll = 0; c.pitch = q.up.y > 0 || Math.abs(q.fwd.y) > 0.9 ? 1 : 0; c.gun = false; } return c; };`;

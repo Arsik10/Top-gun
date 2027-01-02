@@ -16,6 +16,9 @@ import { Post } from './post.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CAMPAIGN, buildMode, buildSpecial } from './missions.js';
 import { ComboReader } from './cheats.js';
+import { Session, missionFrom } from './party.js';
+import { Coop } from './coop.js';
+import { HubLink, RelayLink } from './link.js';
 
 // control check shown in the hangar: one axis at a time, like a pilot before take-off
 const CHECK = [['p', 1], ['p', -1], ['r', 1], ['r', -1], ['y', 1], ['y', -1], ['flap', 1], ['brake', 1], ['open', 1], ['open', 1]], CHECK_T = 1.15, CHECK_REST = 4;
@@ -218,20 +221,20 @@ class App {
     this.hangar.shiftT = shift;
   }
 
-  startMission(def) {
+  startMission(def, net = null) { // net: the co-op connection (coop.js), null when flying alone
     if (!def) return;
     this.leaveBattle();
     this.lastMission = def;
     this.ui.hide();
     this.input.reset();
     save.s.stats.sorties++; save.store();
-    this.game = new Game(def, save, (r) => this.finish(r), this.renderer);
+    this.game = new Game(def, save, (r) => this.finish(r), this.renderer, net);
     this.game.resize(window.innerWidth, window.innerHeight);
     this.state = 'play';
     this.updateControlsVisibility();
   }
   leaveBattle() {
-    if (this.game) { this.game.dispose(); this.game = null; }
+    if (this.game) { if (this.game.net) this.game.net.detach(); this.game.dispose(); this.game = null; }
     this.state = 'menu';
     this.hud.clear();
     this.updateControlsVisibility();
@@ -310,7 +313,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   const boot = document.getElementById('boot'), wait = (ms) => new Promise((r) => setTimeout(r, ms)); // start screen: let the logo appear before the heavy set-up keeps the page busy
   await Promise.race([boot.firstElementChild.decode().catch(() => {}), wait(800)]); await Promise.race([new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))), wait(200)]);
   try { await loadModels((id) => (JET_BY_ID[id] ? JET_BY_ID[id].shape.L : 0)); } catch (e) { /* procedural models only */ }
-  try { window.app = new App(); window.__dbg = { gfx, poseJet, burnJet, JET_BY_ID, buildBig, AIPilot, CAMPAIGN, buildMode, buildSpecial, save, canyonCenter };
+  try { window.app = new App(); window.__dbg = { gfx, poseJet, burnJet, JET_BY_ID, buildBig, AIPilot, CAMPAIGN, buildMode, buildSpecial, save, canyonCenter, Session, Coop, HubLink, RelayLink, missionFrom };
     requestAnimationFrame(() => requestAnimationFrame(() => { boot.className = 'off'; setTimeout(() => boot.remove(), 700); })); }
   catch (e) {
     boot.remove(); document.body.insertAdjacentHTML('beforeend', `<div style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font:16px sans-serif;padding:24px;text-align:center;background:#0a1017">This device could not start the 3D renderer (WebGL).<br>${String(e && e.message || e)}</div>`);

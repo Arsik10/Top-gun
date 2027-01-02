@@ -5,7 +5,7 @@ import { FX } from './fx.js';
 import { Aircraft, GroundUnit, makeSlots, clamp, BULLET_SPEED, EXPOSED } from './entities.js';
 import { AIPilot } from './ai.js';
 import { JET_BY_ID, computeStats, WEAPONS, TRAILS, jetsOfTier } from './data.js';
-import { buildJet, buildBig, BIG_SHAPES } from './models.js';
+import { buildJet, buildBig, BIG_SHAPES, GROUND } from './models.js';
 import { sfx } from './audio.js';
 import { turnRate } from './flight.js';
 
@@ -58,7 +58,7 @@ class Bullets {
           if (dx * dx + dy * dy + dz * dz < t.radius * t.radius) {
             _a.set(cx, cy, cz);
             const o = this.owner[i];
-            t.damage(this.dmg[i], o, _a);
+            if (this.dmg[i] > 0) t.damage(this.dmg[i], o, _a);
             g.fx.spark(_a);
             if (o === g.player) { g.hitMarker = 0.12; sfx.hitMarker(); }
             dead = true; break;
@@ -78,8 +78,9 @@ class Bullets {
 }
 
 export class Game {
-  constructor(mission, save, onEnd, renderer) {
+  constructor(mission, save, onEnd, renderer, net = null) {
     this.mission = mission; this.save = save; this.onEnd = onEnd;
+    this.net = net; this.guest = !!net && !net.host; this.mate = null; // co-op (coop.js); the guest only shows what the host's mission does
     this.settings = save.s.settings; this.cheats = save.s.cheats;
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 2, 300000);
@@ -108,12 +109,15 @@ export class Game {
     this.oob = 0; this.msSide = 1; this.camMode = 0; this.allyN = 1; this.vars = {};
     this.camQ = new THREE.Quaternion();
     const st = mission.start || { x: 0, y: 2000, z: 6000, heading: 0 };
-    this.addPlayer(st);
-    if (mission.setup) mission.setup(this);
+    this.addPlayer(this.guest ? beside(st) : st);
+    if (mission.decor) mission.decor(this);
+    if (net && net.host) this.addMate(net.mate, beside(st));
+    if (mission.setup && !this.guest) mission.setup(this);
     // build this tier's shapes and paint now, so a new enemy wave does not stutter
     if (!mission.free) for (const id of jetsOfTier(mission.tier || 1)) if (!this.aircraft.some((a) => a.jet.id === id && a.team === 1)) { const c = ENEMY_PAINTS[(id.length * 3 + id.charCodeAt(1)) % ENEMY_PAINTS.length]; buildJet(JET_BY_ID[id], { colors: c, enemy: true, pat: c[0] === 0x4a4f58 ? 'splinter' : 'camo' }); }
-    this.nextPhase();
+    if (!this.guest) this.nextPhase();
     sfx.engineStart();
+    if (net) net.attach(this);
   }
 
   // ---------- spawning ----------
@@ -131,21 +135,39 @@ export class Game {
     this.camQ.copy(p.quat);
     return p;
   }
+  get pilots() { return this.mate ? [this.player, this.mate] : [this.player]; }
+  // the friend: flown on the other device
+  addMate(f, st) {
+    const jet = JET_BY_ID[f.jet], trail = TRAILS.find((t) => t.id === f.trail) || TRAILS[0], y = st.agl ? this.world.surfaceAt(st.x, st.z) + st.agl : st.y;
+    const p = new Aircraft(this, { isMate: true, remote: this.net.makeTrack(), team: 0, name: f.name, jet, stats: computeStats(jet, f.up), x: st.x, y, z: st.z, heading: st.heading || 0, mesh: buildJet(jet, { paint: f.paint, emblem: f.emblem }), slots: [], flares: jet.flares, trailColor: new THREE.Color(trail.c), speed: st.speed });
+    this.mate = p; this.aircraft.push(p); return p;
+  }
+  // the guest puts up what the host announces
+  addRemote(d) {
+    const n = (v, a, b, e = 0) => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, a, b) : e), name = typeof d.n === 'string' ? d.n.slice(0, 28) : undefined, x = n(d.x, -1e5, 1e5), y = n(d.y, -500, 30000, 2000), z = n(d.z, -1e5, 1e5), h = n(d.h, -7, 7), team = d.t === 1 ? 1 : 0;
+    if (d.w === 'pilot') return this.mate || this.addMate(this.net.mate, { x, y, z, heading: h });
+    if (d.w === 'ground') { if (!GROUND[d.j]) return null; const u = this.addGround(d.j, team, x, z, { exact: true, rot: n(d.h, -20, 20), name, hpMul: n(d.m, 0.05, 50, 1), essential: !!d.q, skill: 0 }); u.armed = false; u.objective = !!d.o; if (d.c) { u.mesh.scale.setScalar(n(d.c, 0.5, 4, 1)); u.radius = n(d.v, 3, 120, u.radius); } if (d.j === 'core') this.vars.core = u; return u; }
+    let a = null; if (d.w === 'big') { if (!BIG_SHAPES[d.j]) return null; a = this.addBig(d.j, team, x, y, z, h, { name, hp: n(d.m, 1, 50000, 700), essential: !!d.q }); }
+    else if (d.w === 'jet') a = this.addFighter(team, d.j, x, y, z, h, n(d.s, 0, 1, 0.5), { name, ace: !!d.a, hpMul: n(d.m, 0.05, 50, 1), num: typeof d.c === 'string' ? d.c.slice(0, 2) : undefined, role: d.r === 1 ? 'striker' : undefined, told: true });
+    if (a) { a.ai = null; a.remote = this.net.makeTrack(); } return a;
+  }
   addFighter(team, jetId, x, y, z, heading, skill, o = {}) {
     const jet = JET_BY_ID[jetId] || JET_BY_ID.sparrow;
-    if (team === 1) skill = clamp(skill * this.skillMul, 0.03, 0.98);
+    if (team === 1 && !o.told) skill = clamp(skill * this.skillMul, 0.03, 0.98);
     const l = Math.round(skill * 3);
     const stats = computeStats(jet, { engine: l, airframe: l, armor: l, avionics: l, gun: l });
     const colors = team === 1 ? ENEMY_PAINTS[o.ace ? 0 : (jetId.length * 3 + jetId.charCodeAt(1)) % ENEMY_PAINTS.length] : ALLY_PAINT;
     const ir = jet.tier >= 4 ? 'ir3' : jet.tier >= 3 ? 'ir2' : 'ir1';
     const slots = [{ def: WEAPONS[ir], count: jet.tier >= 3 ? 4 : 2, max: 4, cd: 0 }];
     if (o.role === 'striker') slots.push({ def: WEAPONS.agm, count: 4, max: 4, cd: 0 });
+    const num = o.num || String(11 + ((Math.random() * 6) | 0) * 7);
     const ac = new Aircraft(this, {
       team, jet, stats, x, y, z, heading, name: o.name || (team === 1 ? jet.name : ++this.allyN === 2 ? 'Echo' : 'Falcon ' + this.allyN),
-      mesh: buildJet(jet, { colors, emblem: o.ace ? 'skull' : 'none', enemy: team === 1, pat: team === 1 ? (o.ace || colors[0] === 0x4a4f58 ? 'splinter' : 'camo') : 'lowvis', num: String(11 + ((Math.random() * 6) | 0) * 7) }), slots, flares: Math.round(3 + skill * 8),
+      mesh: buildJet(jet, { colors, emblem: o.ace ? 'skull' : 'none', enemy: team === 1, pat: team === 1 ? (o.ace || colors[0] === 0x4a4f58 ? 'splinter' : 'camo') : 'lowvis', num }), slots, flares: Math.round(3 + skill * 8),
       role: o.role, protect: o.protect, prefer: o.prefer, hpMul: o.hpMul, trailColor: o.ace ? new THREE.Color(0xff5040) : new THREE.Color(0xffffff),
     });
     ac.ai = new AIPilot(ac, skill);
+    ac.born = { w: 'jet', t: team, j: jet.id, n: ac.name, s: +skill.toFixed(3), a: o.ace ? 1 : 0, m: o.hpMul || 1, c: num, r: o.role === 'striker' ? 1 : 0 }; // enough to build the same one on the friend's device
     ac.ace = !!o.ace;
     this.aircraft.push(ac);
     return ac;
@@ -174,12 +196,12 @@ export class Game {
       kind, team, jet: d, stats, x, y, z, heading, name: o.name || d.name, mesh: buildBig(kind, colors, team === 1), gun: null, flares: 10,
       radius: kind === 'bomber' ? 24 : 28, speed: o.speed || 200, waypoints: o.waypoints, cruise: o.speed || 200, essential: o.essential,
     });
-    ac.ai = new AIPilot(ac, 0.5);
+    ac.ai = new AIPilot(ac, 0.5); ac.born = { w: 'big', t: team, j: kind, n: ac.name, m: stats.hp, q: o.essential ? 1 : 0 };
     this.aircraft.push(ac);
     return ac;
   }
   addGround(kind, team, x, z, o = {}) {
-    const u = new GroundUnit(this, kind, team, x, z, o);
+    const u = new GroundUnit(this, kind, team, x, z, o); u.born = { w: 'ground', t: team, j: kind, n: u.name, x: +u.pos.x.toFixed(1), z: +u.pos.z.toFixed(1), h: +u.mesh.rotation.y.toFixed(2), m: o.hpMul || 1, q: o.essential ? 1 : 0 };
     this.grounds.push(u);
     return u;
   }
@@ -189,6 +211,7 @@ export class Game {
   // ---------- queries ----------
   count(team, kind) { let n = 0; for (const a of this.aircraft) if (a.alive && a.team === team && (!kind || a.kind === kind)) n++; return n; }
   countGround(team, essentialOnly) { let n = 0; for (const a of this.grounds) if (a.alive && a.team === team && (!essentialOnly || a.objective)) n++; return n; }
+  nearestPilot(pos) { let b = null, bd = 1e12; for (const q of this.pilots) if (q.alive) { const d = q.pos.distanceToSquared(pos); if (d < bd) { bd = d; b = q; } } return b; } // null: nobody is flying
   distToPlayer(p) { return this.camera.position.distanceTo(p); }
   nearestEnemy(ent, range) {
     let best = null, bd = range * range;
@@ -233,7 +256,9 @@ export class Game {
 
   // ---------- messages ----------
   say(text, cls = '') { this.feed.push({ text, cls, t: 5 }); if (this.feed.length > 5) this.feed.shift(); }
-  radio(text, who = 'COMMAND') { this.radioMsg = { text, who, t: 5.5 }; }
+  radio(text, who = 'COMMAND', mine = false) { this.radioMsg = { text, who, t: 5.5 }; if (this.net && !mine) this.net.radioed(text, who); } // mine: only for this pilot
+  // points a pilot at a mission target and puts the ground weapon in his hand
+  aimAt(u, mine = false) { const p = this.player, i = p.slots.findIndex((s) => s.count > 0 && ['agm', 'bomb', 'rocket'].includes(s.def.kind)); if (!u.isAircraft && i >= 0) p.slot = i; p.target = u; p.lockT = 0; if (this.net && !mine) this.net.aim(u); }
   boom(pos, size) {
     this.fx.explosion(pos, size);
     const d = this.distToPlayer(pos);
@@ -247,9 +272,9 @@ export class Game {
       if (byPlayer) {
         if (victim.isAircraft) this.kills++; else this.groundKills++;
         this.say(`Destroyed ${victim.name}`, 'good');
-      } else if (src && src.name) { this.say(`${src.name} destroyed ${victim.name}`); if (src.isAircraft && src.team === 0 && Math.random() < 0.5) this.radio(['Splash one!', 'Bandit down.', 'Good kill, good kill.', 'Scratch one.'][(Math.random() * 4) | 0], src.name.toUpperCase()); }
+      } else if (src && src.name) { this.say(`${src.name} destroyed ${victim.name}`); if (src.isAircraft && src.team === 0 && !src.isMate && !this.guest && Math.random() < 0.5) this.radio(['Splash one!', 'Bandit down.', 'Good kill, good kill.', 'Scratch one.'][(Math.random() * 4) | 0], src.name.toUpperCase()); }
       else if (crash) this.say(`${victim.name} crashed`);
-    } else if (!victim.isPlayer) this.say(`${victim.name} was lost`, 'bad');
+    } else if (!victim.isPlayer) this.say(victim.isMate ? `${victim.name} is down` : `${victim.name} was lost`, 'bad');
     if (this.mission.onKill) this.mission.onKill(this, victim, src);
   }
   onArrive(ac) { if (this.mission.onArrive) this.mission.onArrive(this, ac); }
@@ -275,8 +300,13 @@ export class Game {
     this.missiles.push(m);
     if (owner === this.player) { def.kind === 'rocket' ? sfx.rocket() : sfx.missile(); }
     else if (this.distToPlayer(m.pos) < 1500) sfx.rocket();
-    if (target === this.player) this.radio('Missile launch! Break, break!', 'RWR');
+    if (target === this.player) this.radio('Missile launch! Break, break!', 'RWR', true);
     return m;
+  }
+  // a missile that the other device flies
+  ghostMissile(rocket, target) {
+    const m = { ghost: true, def: { kind: rocket ? 'rocket' : 'ir', speed: 800, burn: 7, flareRes: 1 }, target, team: 1, owner: null, life: 0, pos: new V(0, -9999, 0), dir: new V(0, 0, -1), speed: 0, fxT: 0, prev: new V(), mesh: new THREE.Mesh(missileGeo, missileMat) };
+    if (rocket) m.mesh.scale.setScalar(0.6); this.scene.add(m.mesh); this.missiles.push(m); if (target && target === this.player) this.radio('Missile launch! Break, break!', 'RWR', true); return m;
   }
   spawnBomb(owner, def) {
     const b = { def, owner, team: owner.team, pos: owner.pos.clone().addScaledVector(owner.up, -2), vel: owner.vel.clone() };
@@ -288,9 +318,9 @@ export class Game {
     this.msSide = -this.msSide;
     const f = { isFlare: true, alive: true, life: 3.5, radius: 5, pos: ac.pos.clone().addScaledVector(ac.up, -2), aim: null, vel: ac.vel.clone().multiplyScalar(0.55).addScaledVector(ac.up, -35).addScaledVector(ac.right, this.msSide * 25) };
     f.aim = f.pos;
-    this.flares.push(f);
+    this.flares.push(f); if (this.net) this.net.flared(ac);
     for (const m of this.missiles) {
-      if (m.target === ac && m.def.flareRes < 1 && Math.random() > m.def.flareRes + (m.owner === this.player ? 0.3 : 0)) m.target = f;
+      if (m.target === ac && !m.ghost && m.def.flareRes < 1 && Math.random() > m.def.flareRes + (m.owner === this.player ? 0.3 : 0)) m.target = f;
     }
   }
   blast(pos, def, owner, team, direct) {
@@ -309,7 +339,7 @@ export class Game {
   }
   detonate(m, direct) {
     const d = m.def;
-    this.boom(m.pos, d.blast ? 1 + d.blast / 40 : 0.9);
+    this.boom(m.pos, d.blast ? 1 + d.blast / 40 : 0.9); if (this.net) this.net.boomed(m.pos, d.blast ? 1 + d.blast / 40 : 0.9);
     if (direct && direct.alive && direct.damage) {
       direct.damage(d.dmg * (0.75 + Math.random() * 0.5), m.owner, m.pos);
       if (m.owner === this.player) { this.hitMarker = 0.3; sfx.hitMarker(); }
@@ -321,7 +351,8 @@ export class Game {
     const fx = this.fx;
     for (const m of this.missiles) {
       const d = m.def;
-      m.life += dt;
+      m.life += dt; if (m.ghost) this.net.fly(m, dt);
+      else {
       if (m.life < (d.burn || 1.5)) m.speed = Math.min(m.vmax, m.speed + 420 * dt); else m.speed -= 45 * dt;
       let t = m.target;
       if (t && !t.alive) t = m.target = null;
@@ -353,6 +384,7 @@ export class Game {
         if (m.pos.y < h) { m.pos.y = h + 1; this.detonate(m, null); }
         else if (m.life > 16 || (m.speed < 170 && m.life > (d.burn || 1.5))) { fx.flak(m.pos); m.dead = true; }
       }
+      }
       m.mesh.position.copy(m.pos);
       m.mesh.quaternion.setFromUnitVectors(NEG_Z, m.dir);
       m.fxT -= dt;
@@ -377,7 +409,7 @@ export class Game {
       const h = this.world.surfaceAt(b.pos.x, b.pos.z);
       if (hit || b.pos.y <= h) {
         if (b.pos.y < h) b.pos.y = h + 1;
-        this.boom(b.pos, 2.4); this.world.addRipple(b.pos.x, b.pos.z, 22, 1.1);
+        this.boom(b.pos, 2.4); if (this.net) this.net.boomed(b.pos, 2.4); this.world.addRipple(b.pos.x, b.pos.z, 22, 1.1);
         if (hit) { hit.damage(b.def.dmg, b.owner); if (b.owner === this.player) { this.hitMarker = 0.3; sfx.hitMarker(); } }
         this.blast(b.pos, b.def, b.owner, b.team, hit);
         b.dead = true; this.scene.remove(b.mesh);
@@ -477,8 +509,9 @@ export class Game {
     this.result = { win, reason: reason || '', time: this.time, kills: this.kills, ground: this.groundKills, hp: hpF, wave: this.wave, stars: win ? (hpF > 0.6 ? 3 : hpF > 0.3 ? 2 : 1) : 0 };
     this.endTimer = win ? 3.2 : 3.6;
     this.navPoint = null; this.warn = '';
-    if (win) this.radio('Mission accomplished. Outstanding flying — return to base.');
-    else if (p.alive) this.radio('Mission failed. ' + (reason || ''));
+    if (win) this.radio('Mission accomplished. Outstanding flying — return to base.', 'COMMAND', true);
+    else if (p.alive) this.radio('Mission failed. ' + (reason || ''), 'COMMAND', true);
+    if (this.net) this.net.ended(win, reason);
   }
   updateMission(dt) {
     if (this.ended) {
@@ -486,6 +519,7 @@ export class Game {
       if (this.endTimer <= 0 && !this.finished) { this.finished = true; this.onEnd(this.result); }
       return;
     }
+    if (this.guest) return; // the host's business
     this.phaseTime += dt;
     const p = this.player;
     if (!p.alive) return this.end(false, p.crashed ? 'You crashed.' : 'You were shot down.');
@@ -501,6 +535,7 @@ export class Game {
   }
 
   update(dt, ctl) {
+    if (this.net && this.net.waiting) { this.updateCamera(dt, ctl); this.world.update(this.camera.position, dt, this.player); this.net.after(); return; } // the friend's device is still loading
     this.time += dt;
     this.applyInput(ctl, dt);
     for (const a of this.aircraft) { a.incoming = 0; a.threat = null; }
@@ -535,6 +570,7 @@ export class Game {
     this.updateCamera(dt, ctl);
     this.world.update(this.camera.position, dt, this.player); this.world.showRoof(this.roof ? this.roof(this.player.pos.x, this.player.pos.z) : null, this.player.pos);
     this.fx.drawBullets(this.bullets); this.fx.ribbons.draw(this.camera.position, dt);
+    if (this.net) this.net.after();
 
     for (const f of this.feed) f.t -= dt;
     if (this.feed.length && this.feed[0].t <= 0) this.feed.shift();
@@ -608,6 +644,9 @@ export class Game {
     this.world.dispose(); this.fx.dispose();
   }
 }
+
+// where the second pilot starts: a little behind and to the right
+function beside(st) { const h = st.heading || 0; return { ...st, x: st.x + Math.cos(h) * 170 - Math.sin(h) * 120, z: st.z + Math.sin(h) * 170 + Math.cos(h) * 120 }; }
 
 // distance from point c to segment a-b; closest point left in _c
 function segDist(a, b, c) {

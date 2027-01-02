@@ -46,8 +46,8 @@ export class AIPilot {
     }
 
     // nobody drifts out of the battle: far from the player, head back
-    const pl = g.player;
-    if (pl && pl !== ac && pl.alive && !(ac.protect && ac.protect.alive) && ac.role !== 'striker' && !ac.prefer && ac.pos.distanceTo(pl.pos) > 11000) { this.autopilot(pl.pos, 1.0, 1e3); return; }
+    const pl = g.nearestPilot(ac.pos);
+    if (pl && pl !== ac && !(ac.protect && ac.protect.alive) && ac.role !== 'striker' && !ac.prefer && ac.pos.distanceTo(pl.pos) > 11000) { this.autopilot(pl.pos, 1.0, 1e3); return; }
 
     this.think -= dt;
     if (this.think <= 0) {
@@ -187,9 +187,9 @@ export class AIPilot {
       if (prot && t.pos.distanceTo(prot.pos) > 4500 && d > 2500) continue;
       if (ac.prefer && ac.prefer.includes(t.kind)) d *= 0.3;
       if (d < 6000) d *= 0.6 + 0.45 * ac.fwd.angleTo(_b.subVectors(t.pos, ac.pos)); // rather someone in front than someone behind
-      if (t.isPlayer) d *= g.playerThreat;
+      if (t.isPilot) d *= g.playerThreat;
       if (t === this.target) d *= 0.8;
-      else if (t.isAircraft) { let n = 0; for (const o of g.aircraft) if (o.alive && o.ai && o !== ac && o.team === ac.team && o.ai.target === t) n++; d *= 1 + 0.7 * n; if (t.isPlayer && n >= 2) d *= 6; }
+      else if (t.isAircraft) { let n = 0; for (const o of g.aircraft) if (o.alive && o.ai && o !== ac && o.team === ac.team && o.ai.target === t) n++; d *= 1 + 0.7 * n; if (t.isPilot && n >= 2) d *= 6; }
       if (d < bs) { bs = d; best = t; }
     }
     if (!best && ac.role === 'striker') {
