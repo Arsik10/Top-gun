@@ -15,7 +15,6 @@ export const EFFECTS = [
   { id: 'leaf', name: 'Leaf translucency', min: 1, desc: 'Trees and scrub that glow when the sun is behind them.' },
   { id: 'ripple', name: 'Ripple simulation', min: 2, desc: 'Low passes, bullets and bombs push real waves across the sea.' },
   { id: 'smoke', name: 'Volumetric smoke', min: 1, desc: 'Smoke and explosions lit by the sun.' },
-  { id: 'clouds', name: 'Volumetric clouds', min: 2, desc: 'Ray-marched clouds you can fly through.' },
   { id: 'rays', name: 'God rays', min: 2, desc: 'Shafts of light around the sun.' },
   { id: 'haze', name: 'Heat haze', min: 2, desc: 'Hot exhaust bends the view behind the engines.' },
   { id: 'mblur', name: 'Per-object motion blur', min: 2, desc: 'The world streaks past while your jet stays sharp.' },
@@ -25,7 +24,7 @@ export const EFFECTS = [
 export function resolveFx(settings) {
   const q = settings.quality, o = settings.fx || {}, r = { q };
   for (const e of EFFECTS) r[e.id] = o[e.id] === undefined ? q >= e.min : !!o[e.id];
-  r.post = r.clouds || r.rays || r.haze || r.mblur || r.bloom; // any of these needs the off-screen pipeline
+  r.post = r.rays || r.haze || r.mblur || r.bloom; // any of these needs the off-screen pipeline
   return r;
 }
 export const gfx = { q: 1, post: false };
@@ -40,7 +39,7 @@ export const TIMES = {
   day: T(37, 46, { gain: 8.5, sun: 3.3, haze: 0.95, mie: 1, exp: 1.16, lift: [0.0, 0.004, 0.012], gainC: [1.02, 1.0, 0.98], sat: 1.14, con: 0.26, amb: 1.25, ambC: 0xbfd3ee, pal: [0x12489c, 0x4f90d6, 0xbcd6ea, 0xfff0d8, 0xa9c4e2], puff: [0xeef1f4, 0x8296b8], dark: 0, palK: 0.6, cir: [0xffffff, 0.5, 0.62] }),
   dawn: T(27, 7.5, { gain: 9, sun: 4.2, haze: 0.72, mie: 1.3, exp: 1.02, lift: [0.014, 0.006, 0.026], gainC: [1.05, 1.0, 0.97], sat: 1.14, con: 0.22, amb: 1.2, ambC: 0xc3b9dc, light: [1.0, 0.72, 0.52], pal: [0x2450a4, 0x7792cc, 0xe8a894, 0xffbd84, 0xa98fc4], puff: [0xffdcc8, 0x9a86c4], dark: 0.35, palK: 0.84, cir: [0xff9f88, 0.85, 0.44] }),
   dusk: T(200, 5, { gain: 8.5, sun: 4.6, haze: 0.62, mie: 1.4, exp: 1.02, lift: [0.014, 0.004, 0.030], gainC: [1.05, 0.98, 0.98], sat: 1.08, con: 0.26, amb: 1.05, ambC: 0x9d9ac6, light: [1.0, 0.62, 0.34], pal: [0x0d2656, 0x3a5c92, 0xd8795a, 0xff8c48, 0x78609a], puff: [0xffb88a, 0x5f5488], dark: 0.55, palK: 0.9, cir: [0xff9560, 0.9, 0.40] }),
-  ember: T(214, 2.6, { gain: 8, sun: 4.4, haze: 0.5, mie: 1.5, exp: 1.04, lift: [0.018, 0.003, 0.030], gainC: [1.06, 0.97, 0.95], sat: 1.06, con: 0.3, amb: 0.72, ambC: 0x746a9c, light: [1.0, 0.42, 0.18], lum: 0.92, pal: [0x050b22, 0x1f2652, 0xa83f2a, 0xe8642a, 0x3a2b56], puff: [0xe25f3e, 0x34244c], dark: 0.85, palK: 0.96, cir: [0xb84a3c, 0.85, 0.44] }),
+  ember: T(214, 2.6, { gain: 8, sun: 4.4, haze: 0.5, mie: 1.5, exp: 1.04, lift: [0.018, 0.003, 0.030], gainC: [1.06, 0.97, 0.95], sat: 1.06, con: 0.3, amb: 0.95, ambC: 0x7d73a8, light: [1.0, 0.42, 0.18], lum: 0.92, pal: [0x050b22, 0x1f2652, 0xa83f2a, 0xe8642a, 0x3a2b56], puff: [0xe25f3e, 0x34244c], dark: 0.85, palK: 0.96, cir: [0xb84a3c, 0.85, 0.44] }),
   overcast: T(45, 48, { gain: 9, sun: 1.5, haze: 1.8, mie: 3, grey: 0.82, exp: 1.02, lift: [0.004, 0.008, 0.014], gainC: [0.98, 1.0, 1.03], sat: 0.95, con: 0.2, amb: 2.1, ambC: 0xc6d0da, pal: [0x9fb0c0, 0xb4c0ca, 0xc6ccd0, 0xd8d8d4, 0xb8c2ca], puff: [0xe6eaee, 0x98a3ae], dark: 0.15, palK: 0.0, cir: [0xd8dee4, 0.3, 0.5] }),
   night: T(140, 34, { gain: 1.2, sun: 3.0, haze: 0.6, mie: 1, exp: 1.3, lift: [0.002, 0.006, 0.022], gainC: [0.98, 1.0, 1.05], sat: 0.9, con: 0.24, amb: 0.5, ambC: 0x5f7bb4, light: [0.74, 0.86, 1.0], lum: 0.30, pal: [0x050a1c, 0x0d1a3a, 0x22385e, 0x3c5a84, 0x14223f], puff: [0x5d73a0, 0x0e1830], dark: 1, palK: 1.0, cir: [0x8ea6cc, 0.28, 0.46], night: true }),
 };

@@ -1,7 +1,7 @@
 // DOM menus: main menu, campaign, modes, special ops, hangar, settings, results.
 import { save } from './save.js';
 import { JETS, JET_BY_ID, UPGRADES, MAX_UPGRADE, upgradeCost, upgradeText, statBars, computeStats, WEAPONS, SLOT_A_WEAPONS, SLOT_B_WEAPONS, PAINTS, TRAILS, EMBLEMS, HANGAR_FOR_TIER, DIFFICULTIES, xpForLevel, MAX_LEVEL, GAME_TITLE } from './data.js';
-import { CAMPAIGN, CHAPTERS, SPECIAL, MODES, buildMode, buildSpecial } from './missions.js';
+import { CAMPAIGN, CHAPTERS, SPECIAL, MODES, PLACES, HOURS, SKIES, buildMode, buildSpecial } from './missions.js';
 import { MAPS } from './world.js';
 import { EFFECTS, resolveFx } from './gfx.js';
 import { sfx } from './audio.js';
@@ -20,7 +20,7 @@ export class UI {
     this.app = app;
     this.root = $('#ui'); this.toastEl = $('#toast');
     this.screen = 'main'; this.jet = save.s.current; this.tab = 'overview';
-    this.diff = 'veteran'; this.pending = null;
+    this.diff = 'veteran'; this.want = {}; this.pending = null;
     this.root.addEventListener('click', (e) => {
       const el = e.target.closest('[data-act]');
       if (!el || el.classList.contains('disabled')) return;
@@ -131,6 +131,7 @@ export class UI {
   vModes() {
     return `${this.topbar('BATTLE MODES')}<div class="panel wide scroll">
       <div class="row"><span class="lbl">DIFFICULTY</span>${this.diffChips()}</div>
+      ${[['map', 'PLACE', PLACES], ['tod', 'TIME', HOURS], ['clouds', 'CLOUDS', SKIES]].map(([k, label, opts]) => `<div class="row pick"><span class="lbl">${label}</span><div class="chips">${[['', 'Surprise me'], ...opts].map(([v, n]) => `<button class="chip ${(this.want[k] || '') === v ? 'sel' : ''}" data-act="want:${k}:${v}">${n}</button>`).join('')}</div></div>`).join('')}
       <div class="cards">${MODES.map((m) => `<button class="card tall" data-act="mode:${m.id}"><b>${m.name}</b><span>${m.desc}</span></button>`).join('')}</div>
       <p class="hint">Opponents match the tier of your selected aircraft. Best survival wave: ${save.s.stats.bestWave}</p>
     </div>`;
@@ -157,7 +158,7 @@ export class UI {
     const k = m.campaign && !first ? 0.5 : 1;
     return `${this.topbar('BRIEFING')}<div class="panel brief">
       <div class="tag">${m.type.toUpperCase()}</div><h2>${m.name}</h2>
-      <div class="meta">${MAPS[m.map].name} · ${{ day: 'Midday', dawn: 'Dawn', dusk: 'Dusk', overcast: 'Overcast' }[m.tod || 'day']}${m.campaign ? '' : ` · ${DIFFICULTIES.find((d) => d.id === this.diff).name}`}</div>
+      <div class="meta">${MAPS[m.map].name} · ${HOURS.find((h) => h[0] === (m.tod || 'day'))[1]}${m.campaign ? '' : ` · ${DIFFICULTIES.find((d) => d.id === this.diff).name}`}</div>
       ${m.story ? `<p class="story">${m.story}</p>` : ''}<p>${m.brief || MODES.find((x) => 'mode_' + x.id === m.id)?.desc || ''}</p>
       ${rw.credits ? `<div class="rw">REWARD <b>◈ ${fmt(rw.credits * k)}</b> · <b>${fmt(rw.xp * k)} XP</b>${m.campaign && !first ? ' <i>(replay)</i>' : ''} + kill bonuses</div>` : m.survival ? '<div class="rw">REWARD scales with waves survived</div>' : ''}
       ${this.loadout()}
@@ -277,7 +278,7 @@ export class UI {
       ${ch('touch', 'Touch controls', 'On-screen stick and buttons.', [['auto', 'Auto'], ['on', 'On'], ['off', 'Off']])}
       ${ch('fps', 'Frame rate', '30 keeps the device cool and saves battery. 60 is smoother but runs hotter.', [[30, '30 fps'], [45, '45 fps'], [60, '60 fps']])}
       ${ch('view', 'View', 'From behind the jet or out of the cockpit. In flight the eye next to the radar (C on PC) switches.', [['chase', 'Behind the jet'], ['cockpit', 'Cockpit']])}
-      ${ch('quality', 'Graphics', 'High adds volumetric clouds, god rays, reflections and motion blur. Low is the coolest-running option on phones.', [[2, 'High'], [1, 'Medium'], [0, 'Low']])}
+      ${ch('quality', 'Graphics', 'High adds finer clouds, god rays, glow, reflections and motion blur. Low is the coolest-running option on phones.', [[2, 'High'], [1, 'Medium'], [0, 'Low']])}
       <div class="set fx"><div><b>Effects</b><span>The Graphics level picks a set. Switch any of them yourself; ground and paint effects apply from the next mission. Fewer effects run cooler.</span></div>
         <div class="fxs">${EFFECTS.map((e) => `<button class="chip ${resolveFx(s)[e.id] ? 'sel' : ''}" data-act="fx:${e.id}" title="${e.desc}">${e.name}</button>`).join('')}${s.fx && Object.keys(s.fx).length ? '<button class="chip" data-act="fx:reset">↺ Reset</button>' : ''}</div></div>
       ${tg('sound', 'Sound', 'Engine, weapons and warnings.')}
@@ -318,7 +319,8 @@ export class UI {
   on_back() { sfx.click(); this.back(); }
   on_diff(id) { sfx.click(); this.diff = id; this.render(); }
   on_mission(id) { sfx.click(); this.pending = { ...CAMPAIGN.find((m) => m.id === id), desc: { t: 'c', id } }; this.briefFrom = 'campaign'; this.app.leaveBattle(); this.go('brief'); }
-  on_mode(id) { sfx.click(); this.pending = buildMode(id, this.diff, save.currentJet().tier); this.briefFrom = 'modes'; this.go('brief'); }
+  on_want(k, v) { sfx.click(); this.want[k] = v; this.render(); }
+  on_mode(id) { sfx.click(); this.pending = buildMode(id, this.diff, save.currentJet().tier, this.want); this.briefFrom = 'modes'; this.go('brief'); }
   on_special(id, side) { sfx.click(); const tier = save.currentJet().tier; this.pending = buildSpecial(id, +side, this.diff, tier); this.pending.desc = { t: 's', op: id, side: +side, diff: this.diff, tier }; this.briefFrom = 'special'; this.go('brief'); }
   on_launch() { sfx.click(); this.begin(this.pending); }
   begin(m) { // alone, or for both when hosting a party

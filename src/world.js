@@ -69,7 +69,8 @@ export const MAPS = {
     height(x, z, seed) {
       const n = fbm(x / 7000, z / 7000, seed, 5);
       const r = 1 - Math.abs(2 * fbm(x / 5200, z / 5200, seed + 7, 4) - 1);
-      return 150 + n * 500 + r * r * 2100 * sstep(0.25, 0.7, n);
+      const h = 150 + n * 500 + r * r * 2100 * sstep(0.25, 0.7, n), k = sstep(560, 1350, h); if (k <= 0) return h;
+      const d = Math.abs(2 * fbm(x / 1750, z / 1750, seed + 13, 3) - 1) * 2.7, e = Math.max(0, 1.1 - Math.sqrt(d * d + 0.015)); return h + k * (e * e - 0.34) * 560; // crests and gullies high up, the valleys stay as they are
     },
     color(h, slope, c) {
       if (h > 1250 && slope < 1.3) c.setHex(0xf2f5f8);
@@ -145,9 +146,12 @@ vec3 terrain(){
 #endif
   float hN=P.y+(n2.b-0.5)*uHgt.y*3.0+(n1.g-0.5)*uHgt.w*1.6;
   float rock=smoothstep(uSlp.x,uSlp.y,slope+(n2.r-0.5)*0.16+(r2.b-0.5)*0.10);
-  float low=1.0-smoothstep(uHgt.x-uHgt.y,uHgt.x+uHgt.y,P.y+(n2.b-0.5)*uHgt.y*2.0), high=smoothstep(uHgt.z,uHgt.z+uHgt.w,hN)*(1.0-smoothstep(uSlp.y,uSlp.y+0.24,slope+(r2.b-0.5)*0.2));
+  float low=1.0-smoothstep(uHgt.x-uHgt.y,uHgt.x+uHgt.y,P.y+(n2.b-0.5)*uHgt.y*2.0), high=smoothstep(uHgt.z,uHgt.z+uHgt.w,hN)*(1.0-smoothstep(SNOW,SNOW+0.13,slope+(r2.b-0.5)*0.13+(n2.r-0.5)*0.20+(g2.b-0.5)*0.10));
   float by=(P.y+(n2.r-0.5)*34.0+(n1.b-0.5)*60.0)/uSlp.w*6.2831853, band=smoothstep(0.1,0.9,0.5+0.27*sin(by)+0.15*sin(by*2.7+1.3)+0.12*sin(by*5.3+n2.g*4.0)); // uneven sediment layers
   vec3 gc=mix(uC[1],uC[2],smoothstep(0.35,0.7,m)); gc*=0.72+0.56*mix(g2.b,g1.b,near*0.6); gc=mix(gc,uC[0]*(0.86+0.26*g1.b),low);
+#ifdef ALPINE
+  gc=mix(gc,mix(vec3(0.115,0.108,0.094),vec3(0.17,0.165,0.155),g2.b)*(0.8+0.5*n2.g),smoothstep(620.0,1050.0,hN)); // scree above the tree line
+#endif
   vec3 rc=mix(uC[3],uC[4],mix(n2.b,band,uSlp.z)); rc*=0.55+0.85*mix(r2.b,r1.b,0.5*mid);
   vec3 c=mix(gc,rc,rock); c=mix(c,uC[5]*(0.93+0.1*g2.b),high);
   c*=0.88+0.26*n1.g;
@@ -189,8 +193,8 @@ function treeGeometry(kind, fine, far = false) { // far: one rough body, a few t
 }
 
 // fine mesh where the player can be, coarse out to the horizon
-function seaGrid(ex, ez) {
-  const cut = (e) => { const c = [-e]; if (e > 60000) c.push(-e / 2, -60000); for (let v = -Math.min(e, 42000); v <= Math.min(e, 42000) + 1; v += Math.min(e, 42000) / 32) c.push(v); if (e > 60000) c.push(60000, e / 2); c.push(e); return [...new Set(c.map(Math.round))].sort((a, b) => a - b); };
+function seaGrid(ex, ez, n) {
+  const cut = (e) => { const c = [-e]; if (e > 60000) c.push(-e / 2, -60000); for (let v = -Math.min(e, 42000); v <= Math.min(e, 42000) + 1; v += Math.min(e, 42000) / n) c.push(v); if (e > 60000) c.push(60000, e / 2); c.push(e); return [...new Set(c.map(Math.round))].sort((a, b) => a - b); };
   const X = cut(ex), Z = cut(ez), P = [], I = []; for (const z of Z) for (const x of X) P.push(x, 0, z); const w = X.length; for (let j = 0; j < Z.length - 1; j++) for (let i = 0; i < w - 1; i++) { const a = j * w + i; I.push(a, a + w, a + 1, a + 1, a + w, a + w + 1); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setIndex(I); return g;
 }
@@ -206,7 +210,7 @@ export class World {
     scene.add(this.group);
     setAtmosphere(renderer, this.tod, this.map.baseColor);
     cloudU.uNoise.value = bakeTexture(renderer, 'noise'); cloudU.uCov.value = bakeField(renderer);
-    this.deckAt = setDeck(sky, this.map.base);
+    this.deckAt = setDeck(sky, this.map.base); this.deckMist = new THREE.Color(this.tod.puff[1]).multiplyScalar(0.85).add(new THREE.Color(this.tod.puff[0]).multiplyScalar(0.42));
     this.sunDir = new THREE.Vector3(...this.tod.dir);
     this.buildTerrain(quality);
     this.buildSky(quality);
@@ -309,7 +313,7 @@ export class World {
     const L = GROUND_LOOK[this.mapId], full = gfx.noise;
     const mat = new THREE.MeshLambertMaterial({ vertexColors: !full }), volc = this.mapId === 'canyon' && full; this.baseGlow = { value: 0 }; // floodlights of the crater base
     mat.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, cloudU, { uGlow: this.baseGlow, uC: { value: L.c.map((h) => new THREE.Color(h)) }, uHgt: { value: new THREE.Vector4(...L.h) }, uSlp: { value: new THREE.Vector4(...L.s) } });
+      Object.assign(s.uniforms, cloudU, { uMist: { value: this.deckMist }, uGlow: this.baseGlow, uC: { value: L.c.map((h) => new THREE.Color(h)) }, uHgt: { value: new THREE.Vector4(...L.h) }, uSlp: { value: new THREE.Vector4(...L.s) } });
       if (full && this.tod.night) Object.assign(s.uniforms, { uTown: { value: bakeTexture(this.renderer, 'town') }, uTownH: { value: new THREE.Vector2(...{ islands: [14, 190], desert: [120, 400], mountains: [170, 560], canyon: [880, 1120] }[this.mapId]) } });
       if (full && gfx.maps) Object.assign(s.uniforms, { uGround: { value: bakeTexture(this.renderer, 'ground') }, uRock: { value: bakeTexture(this.renderer, 'rock') } });
       // slow-changing terms (haze, cloud shadow, kilometre-scale noise) are evaluated per vertex: the ground fills the screen, so this is where heat is saved
@@ -317,19 +321,21 @@ export class World {
         .replace('#include <begin_vertex>', `#include <begin_vertex>\nvWN=normal; vN1=texture2D(uNoise,position.xz/5200.0).rgb; vOcc=vec3(aOcc,${gfx.shadow ? '1.0-0.62*cloudCov(position.xz+uSunDir.xz/max(uSunDir.y,0.2)*(uCloudY.x-position.y))' : '1.0'});${volc ? `vVol=1.0-smoothstep(${(CRATER.outR - 1000).toFixed(1)},${(CRATER.outR - 150).toFixed(1)},length(position.xz-vec2(${CRATER.x.toFixed(1)},${CRATER.z.toFixed(1)}))+(vN1.r-0.5)*900.0);` : ''}`);
       s.fragmentShader = s.fragmentShader
         .replace('void main() {', (full ? TERRAIN_FS : 'varying vec3 vWN; varying vec3 vOcc;') + '\nvoid main() {')
-        .replace('#include <common>', '#include <common>\nuniform sampler2D uNoise;' + (volc ? 'uniform float uGlow;' : ''))
+        .replace('#include <common>', '#include <common>\nuniform sampler2D uNoise; uniform vec3 uMist;' + (this.deckAt.cover >= 0.8 ? 'uniform vec2 uCloudY;' : '') + (volc ? 'uniform float uGlow;' : ''))
         .replace('#include <map_fragment>', full ? 'diffuseColor.rgb = terrain();' + (this.tod.night ? '\ntotalEmissiveRadiance+=tLamps;' : '') + (volc ? `\n{ vec2 k=vWPos.xz-vec2(${CRATER.x.toFixed(1)},${CRATER.z.toFixed(1)}); totalEmissiveRadiance+=diffuseColor.rgb*vec3(5.2,3.1,1.45)*uGlow*exp(-dot(k,k)/110000.0); }` : '') : 'diffuseColor.rgb *= 0.75+0.5*texture2D(uNoise,vWPos.xz/900.0).g;')
+        .replace('#include <opaque_fragment>', this.deckAt.cover >= 0.8 ? 'outgoingLight=mix(outgoingLight,uMist,(1.0-smoothstep(uCloudY.x+(uCloudY.y-uCloudY.x)*0.30,uCloudY.y+40.0,vWPos.y))*smoothstep(uCloudY.x-140.0,uCloudY.x+40.0,vWPos.y)*0.92);\n#include <opaque_fragment>' : '#include <opaque_fragment>')
         .replace('#include <normal_fragment_maps>', full ? 'normal = normalize((viewMatrix*vec4(tN,0.0)).xyz);' : '')
         .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
           reflectedLight.directDiffuse*=vOcc.x*vOcc.z; reflectedLight.indirectDiffuse*=vOcc.y;`);
     };
-    if (full) mat.defines = { ...(gfx.maps ? { MAPS: '' } : {}), ...(gfx.q >= 2 ? { FINE: '' } : {}), ...(gfx.parallax && gfx.maps ? { POM: '' } : {}) };
+    mat.defines = this.mapId === 'mountains' ? { SNOW: '0.13', ALPINE: '' } : { SNOW: (L.s[1] + 0.06).toFixed(2) };
+    if (full) mat.defines = { ...mat.defines, ...(gfx.maps ? { MAPS: '' } : {}), ...(gfx.q >= 2 ? { FINE: '' } : {}), ...(gfx.parallax && gfx.maps ? { POM: '' } : {}) };
     if (volc) mat.defines = { ...mat.defines, VOLCANO: '' }; if (full && this.tod.night) mat.defines = { ...mat.defines, NIGHT: '' };
-    return patchAtmos(mat, 'ground' + full + !!gfx.shadow + volc + !!this.tod.night, true);
+    return patchAtmos(mat, 'ground' + full + !!gfx.shadow + volc + !!this.tod.night + (this.deckAt.cover >= 0.8) + this.mapId, true);
   }
 
   buildWater(y, ex, ez) {
-    const O = this.outer, geo = seaGrid(ex, ez), W = 512, LX = -2 * O.x0, LZ = -2 * O.z0;
+    const O = this.outer, geo = seaGrid(ex, ez, gfx.noise ? 32 : 20), W = 512, LX = -2 * O.x0, LZ = -2 * O.z0;
     const half = new Uint16Array(W * W); for (let j = 0, k = 0; j < W; j++) for (let i = 0; i < W; i++, k++) half[k] = THREE.DataUtils.toHalfFloat(this.heightAt(O.x0 + (i + 0.5) / W * LX, O.z0 + (j + 0.5) / W * LZ) - y); // depth of the whole world
     this.hm = new THREE.DataTexture(half, W, W, THREE.RedFormat, THREE.HalfFloatType); this.hm.magFilter = this.hm.minFilter = THREE.LinearFilter; this.hm.needsUpdate = true;
     const river = y > 1;
@@ -339,7 +345,7 @@ export class World {
       uRip: { value: null }, uRipC: { value: new THREE.Vector3(0, 0, 560) }, uRipOn: { value: 0 },
       uDeep: { value: new THREE.Color(river ? 0x1d4a4a : 0x0a2f4c) }, uShallow: { value: new THREE.Color(river ? 0x4f8a78 : 0x25a79f) }, uPx: { value: 0.002 }, uLit: { value: new THREE.Color(this.tod.puff[0]) }, uShade: { value: new THREE.Color(this.tod.puff[1]) },
     };
-    const mat = new THREE.ShaderMaterial({ fog: false, uniforms: { ...atmosU, ...cloudU, ...this.waterU }, defines: gfx.noise ? { ...(gfx.q >= 2 && !gfx.reflect ? { COAST: '' } : {}), ...(gfx.ripple ? { RIPPLE: '' } : {}), ...(gfx.reflect ? { MIRROR: '' } : {}) } : { LOWQ: '' },
+    const mat = new THREE.ShaderMaterial({ fog: false, uniforms: { ...atmosU, ...cloudU, ...this.waterU }, defines: gfx.noise ? { ...(gfx.q >= 2 && !gfx.reflect ? { COAST: '' } : {}), ...(gfx.ripple ? { RIPPLE: '' } : {}), ...(gfx.reflect ? { MIRROR: '' } : {}), ...(gfx.q >= 2 ? { FINE: '' } : {}) } : { LOWQ: '' },
       vertexShader: WATER_VS(ATMOS),
       fragmentShader: `precision highp float; varying vec3 vWPos; uniform sampler2D uNoise;\n${ATMOS}${CLOUD_COV}${WATER_FS}` });
     this.sea = new THREE.Mesh(geo, mat); this.sea.position.y = y; this.sea.frustumCulled = false;
@@ -399,13 +405,13 @@ export class World {
     this.scene.background = null; this.scene.fog = null;
     const t = this.tod;
     this.skyMat = new THREE.ShaderMaterial({
-      uniforms: { ...atmosU, uDisc: { value: 1 }, uWind: cloudU.uWind, uCir: { value: bakeTexture(this.renderer, 'cirrus') }, uCirC: { value: new THREE.Color(t.cir[0]) }, uCirP: { value: new THREE.Vector2(t.cir[1], t.cir[2]) } }, side: THREE.BackSide, depthWrite: false, fog: false, defines: t.night ? { NIGHT: '' } : {},
+      uniforms: { ...atmosU, uDisc: { value: 1 }, uWind: cloudU.uWind, uCir: { value: bakeTexture(this.renderer, 'cirrus') }, uCirC: { value: new THREE.Color(t.cir[0]) }, uCirP: { value: new THREE.Vector2(t.cir[1], t.cir[2]) } }, side: THREE.BackSide, depthWrite: false, fog: false, defines: { ...(t.night ? { NIGHT: '', LAYERS: gfx.q >= 2 ? 2 : 1 } : {}), ...(gfx.q < 1 ? { LITE: '' } : {}) },
       vertexShader: 'varying vec3 vD; void main(){ vec4 w=modelMatrix*vec4(position,1.0); vD=w.xyz-cameraPosition; gl_Position=projectionMatrix*viewMatrix*w; }',
       fragmentShader: `varying vec3 vD; uniform float uDisc; uniform sampler2D uCir; uniform vec3 uCirC; uniform vec2 uCirP, uWind;\n${ATMOS}
         #ifdef NIGHT
         float hs(vec3 p){ p=fract(p*vec3(0.1031,0.1030,0.0973)); p+=dot(p,p.yxz+33.33); return fract((p.x+p.y)*p.z); }
         float stars(vec3 d){ vec3 a=abs(d); vec3 q=a.y>a.x&&a.y>a.z?vec3(d.xz/a.y,1.0+step(d.y,0.0)):a.x>a.z?vec3(d.yz/a.x,3.0+step(d.x,0.0)):vec3(d.xy/a.z,5.0+step(d.z,0.0)); // on the faces of a cube
-          float s=0.0; for(int k=0;k<2;k++){ float f=k==0?58.0:130.0; vec2 g=q.xy*f, i=floor(g); vec3 c=vec3(i,q.z+float(k)*9.0); float h=hs(c); if(h>0.86){ vec2 o=vec2(hs(c+7.1),hs(c+3.7))*0.7+0.15; float l=length(fract(g)-o), m=(h-0.86)/0.14; s+=smoothstep(0.10+0.06*m,0.0,l)*(0.25+m*m*1.7)*(0.8+0.2*sin(uTime*3.0+h*900.0))*(k==0?1.0:0.5); } } return s; }
+          float s=0.0; for(int k=0;k<LAYERS;k++){ float f=k==0?(LAYERS==1?84.0:58.0):130.0; vec2 g=q.xy*f, i=floor(g); vec3 c=vec3(i,q.z+float(k)*9.0); float h=hs(c); if(h>0.86){ vec2 o=vec2(hs(c+7.1),hs(c+3.7))*0.7+0.15; float l=length(fract(g)-o), m=(h-0.86)/0.14; s+=smoothstep(0.10+0.06*m,0.0,l)*(0.25+m*m*1.7)*(0.8+0.2*sin(uTime*3.0+h*900.0))*(k==0?1.0:0.5); } } return s; }
         #endif
         void main(){ vec3 d=normalize(vD); vec3 c=skyLut(vec3(d.x,max(d.y,0.012),d.z)); float m=max(dot(d,uSunDir),0.0), g=1.0-uHaze.z, hi=smoothstep(2500.0,15000.0,cameraPosition.y);
           c*=1.0-0.5*hi*smoothstep(0.03,0.55,d.y); // the sky deepens with height
@@ -415,7 +421,13 @@ export class World {
           float glow=0.55*pow(m,1400.0)+0.20*pow(m,120.0)+0.09*pow(m,18.0)*(1.0-uSunDir.y)+0.03*pow(m,5.0)*(1.0-uSunDir.y); c+=uSunCol*g*uDisc*glow;
           if(d.y>0.0){ // cirrus on a plane high above, streaked along the wind
             vec2 p=cameraPosition.xz*0.5+d.xz/(d.y+0.055)*(10500.0-min(cameraPosition.y,9000.0)*0.6); p=mat2(0.86,0.51,-0.51,0.86)*p/46000.0+uWind*0.8;
-            vec4 a=texture2D(uCir,p), b=texture2D(uCir,p*3.7+0.31); float den=smoothstep(uCirP.y,uCirP.y+0.40,(a.r*0.62+b.g*0.34+b.r*0.16)*(0.55+0.95*a.b))*smoothstep(0.015,0.20,d.y)*uCirP.x*(1.0-0.5*hi);
+            vec4 a=texture2D(uCir,p);
+            #ifdef LITE
+            vec4 b=a.gbra;
+            #else
+            vec4 b=texture2D(uCir,p*3.7+0.31);
+            #endif
+            float den=smoothstep(uCirP.y,uCirP.y+0.40,(a.r*0.62+b.g*0.34+b.r*0.16)*(0.55+0.95*a.b))*smoothstep(0.015,0.20,d.y)*uCirP.x*(1.0-0.5*hi);
             vec3 lit=uCirC*(0.50+0.55*uSunCol)+uSunCol*(0.55*pow(m,10.0)+0.35*pow(m,3.0)); c=mix(c,lit*(0.80+0.35*b.r),clamp(den,0.0,1.0)); }
           #ifdef NIGHT
           { float k=smoothstep(0.99990,0.99993,m); vec3 r=(d-uSunDir)*90.0; c=mix(c,vec3(1.25,1.3,1.35)*(0.72+0.28*sin(r.x*3.1+1.0)*sin(r.y*2.7+r.z*2.3)),k*uDisc); }
@@ -428,10 +440,11 @@ export class World {
         }`,
     });
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(240000, 32, 16), this.skyMat);
-    this.sky.renderOrder = -10; this.sky.frustumCulled = false;
+    this.sky.renderOrder = 1; /* after everything solid, so that only the sky one can see is computed */ this.sky.frustumCulled = false;
     this.group.add(this.sky);
 
-    this.hemi = new THREE.HemisphereLight(this.tod.ambC, new THREE.Color(this.map.baseColor).multiplyScalar(0.6), this.tod.amb);
+    const deep = this.mapId === 'canyon' ? 1 - Math.min(1, this.tod.dir[1] * 1.6) : 0; // a low sun does not reach the gorge floor; the lit rim throws warm light down the walls
+    this.hemi = new THREE.HemisphereLight(new THREE.Color(this.tod.ambC).lerp(new THREE.Color(0xffb08a), deep * 0.35), new THREE.Color(this.map.baseColor).multiplyScalar(0.6 + deep * 0.8), this.tod.amb * (1 + deep * 1.5));
     this.group.add(this.hemi);
     const L = (this.dirLight = new THREE.DirectionalLight(atmosU.uSunCol.value.clone(), this.tod.sun));
     L.position.copy(this.sunDir).multiplyScalar(1000);

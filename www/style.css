@@ -46,7 +46,7 @@ p { color: #c3cfd8; line-height: 1.45; margin: 0.4em 0 0.8em; }
 .chip { padding: 0.4em 0.9em; border: 1px solid var(--line); background: rgba(28, 40, 54, 0.8); font-weight: 700; font-size: 0.82em; letter-spacing: 0.06em; }
 .chip.sel { background: var(--cyan); color: #06202c; border-color: transparent; }
 .lbl { font-size: 0.72em; letter-spacing: 0.2em; color: var(--dim); font-weight: 700; }
-.row { display: flex; align-items: center; gap: 1em; margin-bottom: 1em; }
+.row { display: flex; align-items: center; gap: 1em; margin-bottom: 1em; } .row.pick { margin-bottom: 0.55em; } .row.pick .lbl { min-width: 6.4em; } .row.pick .chip { font-size: 0.76em; } .row.pick + .cards { margin-top: 1em; }
 
 .main { position: absolute; left: max(2.2em, env(safe-area-inset-left)); top: 3.4em; bottom: 1em; width: min(46%, 34em); display: flex; flex-direction: column; justify-content: center; gap: 1em; }
 #boot { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; background: radial-gradient(ellipse at 50% 45%, #17334e, #0a1017 72%); transition: opacity 0.5s; }

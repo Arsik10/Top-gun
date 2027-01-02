@@ -92,7 +92,7 @@ void main(){
     if(seen<2){ side=look(p+uSunDir*(70.0+t*0.006),t).r; wall=max(wall,smoothstep(1.3,3.6,f/max(t-rim,1.0))); if(wall>0.0){ float y=p.y-y0; bulge=(lump(vec2(p.x+p.z*0.41,y*1.2+700.0),WALLK,t*px).r+lump(vec2(p.z-p.x*0.33,y*1.2+4300.0),WALLK,t*px).r)*0.5; } } seen++;
     m.b=mix(m.b,clamp((bulge-0.20)*2.1,0.0,1.25),wall); float lit=mix(mix(m.g,1.0,0.35),0.35+1.05*clamp((bulge-0.16)*2.0,0.0,1.0),wall)*smoothstep(150.0,-90.0,side)*(0.55+0.45*h), seep=exp(-dz*0.0036)*(1.0-h)*0.16;
 #else
-    float lit=m.g*(0.30+0.70*exp(-dz*0.0062))*(0.42+0.58*h), seep=exp(-dz*0.0042)*(1.0-h)*0.30;
+    float lit=m.g*(0.30+0.70*exp(-dz*0.0062))*(0.42+0.58*h)*(CREASE+(1.0-CREASE)*m.b), seep=exp(-dz*0.0042)*(1.0-h)*0.30;
 #endif
     vec3 c=uShade*(0.38+0.62*m.b*mix(0.6,1.0,h))*1.15+uLit*(lit*LITK+seep); c+=edge*(1.0-min(dz/110.0,1.0))*(0.25+0.75*m.g);
     if(tHit<0.0&&e>0.02) tHit=t; C+=(1.0-A)*e*c; A+=(1.0-A)*e; t+=st; tp=t;
@@ -103,20 +103,27 @@ void main(){
 #endif
   if(A<0.012) return; C/=A; A=smoothstep(0.012,0.93,A); if(tHit<0.0) tHit=t;
   vec4 ae=aerial(o+d*tHit,o); float far=smoothstep(9000.0,64000.0,tHit); C=mix(C*ae.a+ae.rgb,skyLut(vec3(d.x,max(d.y,0.012),d.z)),far); A*=1.0-far*step(0.0,d.y);
-  o0=vec4(C*A,A); o1=vec4(tHit*0.1*A,0.0,0.0,1.0);
+  o0=vec4(C*A,A); o1=vec4(tHit*0.1*A,A,0.0,1.0);
 }`;
 // the rims are softened at the low resolution, which hides its coarse grid
 const SOFT = `varying vec2 vUv; uniform sampler2D tC; uniform vec2 uTexel; void main(){ vec2 k=uTexel; gl_FragColor=texture2D(tC,vUv)*0.36+0.16*(texture2D(tC,vUv+vec2(k.x,k.y*0.4))+texture2D(tC,vUv+vec2(-k.x*0.4,k.y))+texture2D(tC,vUv-vec2(k.x,k.y*0.4))+texture2D(tC,vUv+vec2(k.x*0.4,-k.y))); }`;
 // Solid cloud is drawn before everything else, so that land and sea behind it cost nothing; thin cloud after everything.
 // Pass 2, inside the normal picture: lays the clouds over the scene and gives every cloud pixel its depth, so that jets and mountains sort correctly and stay sharp.
-const LAY = `precision highp float; varying vec3 vDir; uniform sampler2D tC, tD, tB; uniform mat4 uVP; uniform vec2 uSize;
-void main(){ vec2 u=gl_FragCoord.xy/uSize; vec4 c=texture2D(tC,u);
+// The clouds are not traced in every picture: in between, the last ones are looked up where they appear from the new place and direction.
+const LAY_VS = `varying vec3 vDir; varying vec4 vU; uniform mat4 uVP0; void main(){ vec4 p=inverse(projectionMatrix)*vec4(position.xy,1.0,1.0); vDir=transpose(mat3(viewMatrix))*(p.xyz/p.w); vU=uVP0*vec4(vDir,0.0); gl_Position=vec4(position.xy,0.0,1.0); }`;
+const LAY = `precision highp float; varying vec3 vDir; varying vec4 vU; uniform sampler2D tC, tD; uniform mat4 uVP; uniform vec4 uShift; uniform float uOld;
+void main(){ float l=1.0/length(vDir); vec2 u=vU.xy/vU.w*0.5+0.5, q=texture2D(tD,u).rg; float t=q.r*10.0/max(q.g,0.004);
+  if(uOld>0.5&&q.g>0.03){ vec4 s=vU*(l*t)+uShift; u=s.xy/s.w*0.5+0.5; }
+#ifdef THIN
+  if(uOld<0.5&&q.g>=0.985) discard;
+#endif
+  vec4 c=texture2D(tC,u);
 #ifdef SOLID
   if(c.a<0.985) discard;
 #else
-  if(c.a>=0.985) discard; c=texture2D(tB,u); if(c.a<0.008) discard;
+  if(c.a<0.008) discard;
 #endif
-  float t=texture2D(tD,u).r*10.0/max(texture2D(tC,u).a,0.004); if(t<1.0) t=60000.0; vec4 p=uVP*vec4(cameraPosition+normalize(vDir)*t,1.0); gl_FragDepth=clamp(p.z/p.w*0.5+0.5,0.0,0.9999999);
+  if(t<1.0) t=60000.0; vec4 p=uVP*vec4(cameraPosition+vDir*(l*t),1.0); gl_FragDepth=clamp(p.z/p.w*0.5+0.5,0.0,0.9999999);
   gl_FragColor=vec4(c.rgb/c.a,c.a);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -125,16 +132,17 @@ void main(){ vec2 u=gl_FragCoord.xy/uSize; vec4 c=texture2D(tC,u);
 export class Deck {
   constructor(renderer, tod, sun, at) {
     const q = gfx.q, loose = at.cover < 0.8 && q >= 1, geo = (this.geo = new THREE.BufferGeometry()); geo.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
-    this.scale = q >= 2 ? 0.66 : (q >= 1 ? 0.38 : 0.32) * (loose ? 0.88 : 1); this.scene = new THREE.Scene(); this.size = new THREE.Vector2(); this.buf = new THREE.Vector2();
+    this.scale = q >= 2 ? 0.66 : (q >= 1 ? 0.38 : 0.32) * (loose ? 0.88 : 1); this.scene = new THREE.Scene(); this.buf = new THREE.Vector2();
     const trace = (this.trace = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: VS, fragmentShader: FS, depthTest: false, depthWrite: false, toneMapped: false, blending: THREE.NoBlending, uniforms: { ...atmosU, ...cloudU, tM: { value: bakeDeck(renderer, sun, at.thick) }, uLit: { value: new THREE.Color(tod.puff[0]) }, uShade: { value: new THREE.Color(tod.puff[1]) } },
-      defines: { FAR: loose && q < 2 ? '36000.0' : '90000.0', STEPS: q >= 2 ? 80 : (q >= 1 ? 34 : 22) - (loose ? 4 : 0), FIND: q >= 2 ? 5 : 4, THICK: q >= 2 ? '16.0' : '26.0', STEPK: q >= 2 ? '0.006' : '0.012', LITK: loose ? '0.86' : '1.12', WALLK: '4.3', ...(q >= 1 ? { DETAIL: '' } : {}), ...(loose ? { LOOSE: '' } : {}) } }));
+      defines: { FAR: loose && q < 2 ? '36000.0' : '90000.0', STEPS: q >= 2 ? 80 : (q >= 1 ? 34 : 20) - (loose ? (q >= 1 ? 4 : 0) : 0), FIND: q >= 2 ? 5 : 4, THICK: q >= 2 ? '16.0' : '26.0', STEPK: q >= 2 ? '0.006' : '0.012', LITK: loose ? '0.86' : (1.12 - 0.42 * Math.min(1, Math.max(0, tod.dir[1] - 0.15) * 2)).toFixed(3), // a high sun lights every top fully: less of it keeps their shape visible
+        WALLK: '4.3', CREASE: (1 - 0.62 * Math.min(1, Math.max(0, tod.dir[1] - 0.1) * 2)).toFixed(3), ...(q >= 1 ? { DETAIL: '' } : {}), ...(loose ? { LOOSE: '' } : {}) } }));
     const tri = new THREE.Mesh(geo, trace); tri.frustumCulled = false; this.scene.add(tri);
     this.rt = new THREE.WebGLRenderTarget(8, 8, { count: 2, type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
-    const U = (this.layU = { tC: { value: this.rt.textures[0] }, tD: { value: this.rt.textures[1] }, uVP: { value: new THREE.Matrix4() }, uSize: { value: this.size }, tB: { value: null } });
-    this.rb = new THREE.WebGLRenderTarget(8, 8, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter }); U.tB.value = this.rb.texture; this.soft = fsMaterial(SOFT, { tC: U.tC, uTexel: { value: new THREE.Vector2() } }); this.mesh = new THREE.Group(); this.lay = []; const half = (this.half = new THREE.BufferGeometry()); half.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0, 0, 0, 0], 3)); half.setIndex([0, 1, 2, 0, 2, 3]);
-    for (const solid of [true, false]) {
-      const m = new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: LAY, transparent: !solid, depthWrite: solid, fog: false, uniforms: U, defines: solid ? { SOLID: '' } : {} }), o = new THREE.Mesh(half, m); o.frustumCulled = false; o.renderOrder = solid ? -20 : 2; this.lay.push(m); this.mesh.add(o);
-      o.onBeforeRender = (r, sc, cam) => { U.uVP.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); const t = r.getRenderTarget(); if (t) this.size.set(t.width, t.height); else r.getDrawingBufferSize(this.size); m.uniformsNeedUpdate = true; };
+    const U = (this.layU = { tD: { value: this.rt.textures[1] }, uVP: { value: new THREE.Matrix4() }, uVP0: { value: new THREE.Matrix4() }, uShift: { value: new THREE.Vector4() }, uOld: { value: 0 } }); this.eye = new THREE.PerspectiveCamera(); this.every = q >= 2 ? 2 : q >= 1 ? 3 : 4; this.most = q >= 2 ? 420000 : q >= 1 ? 62000 : 30000; /* points traced at the most */ this.age = 99; this.fov = 0;
+    this.rb = new THREE.WebGLRenderTarget(8, 8, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter }); this.soft = fsMaterial(SOFT, { tC: { value: this.rt.textures[0] }, uTexel: { value: new THREE.Vector2() } }); this.mesh = new THREE.Group(); this.lay = []; const half = (this.half = new THREE.BufferGeometry()); half.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0, 0, 0, 0], 3)); half.setIndex([0, 1, 2, 0, 2, 3]);
+    for (const solid of q < 1 && at.cover < 0.8 ? [false] : [true, false]) { // single clouds at Low: one layer for both, they hide little of the land
+      const m = new THREE.ShaderMaterial({ vertexShader: LAY_VS, fragmentShader: LAY, transparent: !solid, depthWrite: solid, fog: false, uniforms: { ...U, tC: { value: (solid ? this.rt.textures[0] : this.rb.texture) } }, defines: solid ? { SOLID: '' } : q < 1 && at.cover < 0.8 ? {} : { THIN: '' } }), o = new THREE.Mesh(half, m); o.frustumCulled = false; o.renderOrder = solid ? -20 : 2; this.lay.push(m); this.mesh.add(o);
+      o.onBeforeRender = (r, sc, cam) => { U.uVP.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); m.uniformsNeedUpdate = true; };
     }
   }
   // the layer lies above or below the horizon line; a rectangle along that line covers just that part of the screen
@@ -147,8 +155,13 @@ export class Deck {
     for (let i = 0; i < 4; i++) a.setXY(i, c[i * 2], c[i * 2 + 1]); a.needsUpdate = true;
   }
   render(r, cam) { // before the picture itself
-    r.getDrawingBufferSize(this.buf); const w = Math.max(8, Math.round(this.buf.x * this.scale)), h = Math.max(8, Math.round(this.buf.y * this.scale)); if (w !== this.rt.width || h !== this.rt.height) { this.rt.setSize(w, h); this.rb.setSize(w, h); this.soft.uniforms.uTexel.value.set(1 / w, 1 / h); }
-    const prev = r.getRenderTarget(), ac = r.autoClear; cam.updateMatrixWorld(); this.fit(cam); r.autoClear = false; r.setRenderTarget(this.rt); r.render(this.scene, cam); blit(r, this.soft, this.rb); r.setRenderTarget(prev); r.autoClear = ac;
+    const e = this.eye, U = this.layU, M = 1.07; r.getDrawingBufferSize(this.buf); cam.updateMatrixWorld(); this.fit(cam);
+    const k = Math.max(0.22, Math.min(this.scale, Math.sqrt(this.most / (this.buf.x * this.buf.y)))) * M, w = Math.max(8, Math.round(this.buf.x * k)), h = Math.max(8, Math.round(this.buf.y * k)), size = w !== this.rt.width || h !== this.rt.height, turn = 2 * Math.acos(Math.min(1, Math.abs(e.quaternion.dot(cam.quaternion))));
+    const old = ++this.age < this.every && !size && turn < 0.075 && e.position.distanceToSquared(cam.position) < 3600 && Math.abs(cam.fov - this.fov) < 1.5; U.uOld.value = old ? 1 : 0; if (old) { U.uShift.value.set(cam.position.x, cam.position.y, cam.position.z, 1).applyMatrix4(U.uVP0.value); return; }
+    if (size) { this.rt.setSize(w, h); this.rb.setSize(w, h); this.soft.uniforms.uTexel.value.set(1 / w, 1 / h); }
+    // traced a little wider than the picture, so that a turn finds clouds beyond its edge
+    this.age = 0; this.fov = cam.fov; e.position.copy(cam.position); e.quaternion.copy(cam.quaternion); e.projectionMatrix.copy(cam.projectionMatrix); e.projectionMatrix.elements[0] /= M; e.projectionMatrix.elements[5] /= M; e.projectionMatrixInverse.copy(e.projectionMatrix).invert(); e.updateMatrixWorld(); U.uVP0.value.multiplyMatrices(e.projectionMatrix, e.matrixWorldInverse);
+    const prev = r.getRenderTarget(), ac = r.autoClear; r.autoClear = false; r.setRenderTarget(this.rt); r.render(this.scene, e); blit(r, this.soft, this.rb); r.setRenderTarget(prev); r.autoClear = ac;
   }
   dispose() { this.rt.dispose(); this.rb.dispose(); this.soft.dispose(); this.trace.dispose(); this.half.dispose(); for (const m of this.lay) m.dispose(); this.geo.dispose(); }
 }
