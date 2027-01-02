@@ -14,7 +14,7 @@ export class AIPilot {
     this.target = null;
     this.msCd = 5 + Math.random() * 8;
     this.err = new V();
-    this.maxIn = 0.72 + 0.28 * skill;
+    this.maxIn = 0.5 + 0.42 * skill; // share of the jet's best turn rate this pilot dares to use; only aces fly at the limit
     this.offset = new V((Math.random() - 0.5) * 700, 80 + Math.random() * 160, 250 + Math.random() * 300);
     this.jink = new V(); this.jinkSet = 0;
     this.orbit = Math.random() * 6.28;
@@ -44,6 +44,10 @@ export class AIPilot {
       this.autopilot(_a, 1.0, ac.stats.maxSpeed * 0.75);
       return;
     }
+
+    // nobody drifts out of the battle: far from the player, head back
+    const pl = g.player;
+    if (pl && pl !== ac && pl.alive && !(ac.protect && ac.protect.alive) && ac.role !== 'striker' && ac.pos.distanceTo(pl.pos) > 11000) { this.autopilot(pl.pos, 1.0, 1e3); return; }
 
     this.think -= dt;
     if (this.think <= 0) {
@@ -117,7 +121,7 @@ export class AIPilot {
   // engine and brake for a wanted speed. Weaker pilots forget the afterburner in a turning fight and lose their speed.
   pace(want) {
     const inp = this.ac.input, d = want - this.ac.speed;
-    inp.throttle = clamp(0.75 + d * 0.01, 0.1, 1); inp.ab = d > 25 && (this.skill > 0.4 || d > 90); inp.brake = d < -45;
+    inp.throttle = clamp(0.75 + d * 0.01, 0.1, 1); inp.ab = d > 25 && (this.skill > 0.6 || d > 90); inp.brake = d < -45;
   }
 
   strike(dt, g, t, dist) {
